@@ -21,7 +21,6 @@ describe('auditOperation', () => {
     subjectType: 'NOT_APPLICABLE',
     correlationId: 'request-123',
     details: {
-      courtCode: 'ABC',
       hearingId: 'hearing-1',
       defendantId: 'defendant-1'
     }

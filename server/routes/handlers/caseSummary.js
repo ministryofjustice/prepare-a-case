@@ -17,7 +17,6 @@ const caseSummaryHandler = utils => async (req, res) => {
     subjectType: 'NOT_APPLICABLE',
     correlationId: req.id,
     details: {
-      courtCode: req.params.courtCode,
       hearingId: req.params.hearingId,
       defendantId: req.params.defendantId
     }
