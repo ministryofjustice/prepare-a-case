@@ -53,7 +53,7 @@ const {
   cancelCaseCommentDraftHandler,
   updateCaseCommentHandler,
   pagedCaseListRouteHandler,
-  caseSummaryHandler,
+  createCaseSummaryHandler,
   setNotificationHandler,
   setNotificationPostHandler,
   setNotificationPreviewHandler
@@ -72,8 +72,9 @@ const trackEvent = require('../utils/analytics')
 const { setOriginScreenUrl } = require('../middleware/setOriginScreenUrl')
 const { formatName } = require('../utils/nunjucksFilters')
 
-module.exports = function Index ({ authenticationMiddleware }) {
+module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
   const router = express.Router()
+  const caseSummaryHandler = createCaseSummaryHandler(auditOperation)
   router.use(authenticationMiddleware())
   router.use(health)
   router.use(setOriginScreenUrl)

@@ -75,8 +75,7 @@ generic-service:
       REDIS_HOST: primary_endpoint_address
     case-tracking-pre-pilot-users:
       CASE_TRACKING_PRE_PILOT_USERS: case_tracking_pre_pilot_users
-    court-case-service:
-      sqs-hmpps-audit-secret:
+    sqs-hmpps-audit-secret:
         AUDIT_SQS_QUEUE_URL: "sqs_queue_url"
 
 generic-prometheus-alerts:
