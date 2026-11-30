@@ -47,7 +47,7 @@ const renderCaseSummary = async (utils, req, res, auditEvent) => {
   if (templateValues.isError) {
     const error = new Error('Failed to load case summary')
     error.status = templateValues.status || 500
-    error.auditFailureReason = 'Case lookup failed'
+    error.auditFailureReason = 'An error occurred when attempting to load Case Summary'
     throw error
   }
   if (templateValues.data.crn) {
