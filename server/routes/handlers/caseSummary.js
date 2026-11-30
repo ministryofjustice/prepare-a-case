@@ -12,21 +12,27 @@ const caseSummaryHandler = utils => async (req, res) => {
     return caseSummaryPostHandler(utils)(req, res)
   }
 
-  const html = await utils.auditOperation('VIEW_CASE_SUMMARY', {
+  const auditEvent = {
     who: res.locals.user.username,
-    subjectType: 'DEFENDANT_ID',
-    subjectId: req.params.defendantId,
+    subjectType: 'NOT_APPLICABLE',
     correlationId: req.id,
     details: {
       courtCode: req.params.courtCode,
-      hearingId: req.params.hearingId
+      hearingId: req.params.hearingId,
+      defendantId: req.params.defendantId
     }
-  }, () => renderCaseSummary(utils, req, res))
+  }
+
+  const html = await utils.auditOperation(
+    'VIEW_CASE_SUMMARY',
+    auditEvent,
+    () => renderCaseSummary(utils, req, res, auditEvent)
+  )
 
   res.send(html)
 }
 
-const renderCaseSummary = async (utils, req, res) => {
+const renderCaseSummary = async (utils, req, res, auditEvent) => {
   // build outcome types list for select controls
   const outcomeTypeList = await utils.getOutcomeTypesListFilters()
   const outcomeTypeItems = outcomeTypeList.items
@@ -41,7 +47,12 @@ const renderCaseSummary = async (utils, req, res) => {
   if (templateValues.isError) {
     const error = new Error('Failed to load case summary')
     error.status = templateValues.status || 500
+    error.auditFailureReason = 'Case lookup failed'
     throw error
+  }
+  if (templateValues.data.crn) {
+    auditEvent.subjectType = 'CRN'
+    auditEvent.subjectId = templateValues.data.crn
   }
   const formattedName = formatName(templateValues.data.defendantName)
   templateValues.title = formattedName + ' - ' + 'Case summary'

@@ -21,7 +21,14 @@ const auditOperation = async (action, event, operation) => {
   try {
     result = await operation()
   } catch (error) {
-    await send({ ...event, what: `${action}_FAILURE` })
+    await send({
+      ...event,
+      what: `${action}_FAILURE`,
+      details: {
+        ...event.details,
+        failureReason: error.auditFailureReason || 'Unable to complete operation'
+      }
+    })
     throw error
   }
 

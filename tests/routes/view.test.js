@@ -20,7 +20,8 @@ const healthcheck = require('../../server/routes/middleware/healthcheck')
 const features = require('../../server/utils/features')
 
 const viewRoute = createRouter({
-  authenticationMiddleware
+  authenticationMiddleware,
+  auditOperation: (_action, _event, operation) => operation()
 })
 
 jest.mock('../../server/routes/middleware/healthcheck')
