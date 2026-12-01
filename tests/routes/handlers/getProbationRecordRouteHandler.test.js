@@ -1,4 +1,4 @@
-/* global describe, it, expect, jest */
+/* global describe, it, expect, jest, beforeEach */
 
 describe('getProbationRecordRouteHandler', () => {
   const {
@@ -62,7 +62,7 @@ describe('getProbationRecordRouteHandler', () => {
       ...testTemplateValues,
       params: { ...testTemplateValues.params, showAllPreviousOrders: true },
       data: { ...testTemplateValues.data, communityData: testCommunityResponse },
-      title: 'Joe Bloggs - Probation record',
+      title: 'Joe Bloggs - Probation record'
     }, expect.any(Function))
   })
 

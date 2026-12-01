@@ -493,40 +493,64 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/record/:convictionId?',
     defaults,
     catchErrors(async (req, res) => {
-      const {
-        params: { convictionId }
-      } = req
-      const templateValues = await getCaseAndTemplateValues(req)
+      const { hearingId, defendantId, convictionId } = req.params
 
-      const {
-        data: { crn }
-      } = templateValues
-      let communityResponse = await getConviction(crn, convictionId)
-
-      if (communityResponse) {
-        const { active } = communityResponse
-        if (active) {
-          const sentenceDetails = await getSentenceDetails(crn, convictionId)
-          const custodyDetails = await getCustodyDetails(crn, convictionId)
-          communityResponse = {
-            ...communityResponse,
-            sentenceDetails,
-            custodyDetails
-          }
-        }
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, convictionId }
       }
 
-      templateValues.data.communityData = communityResponse || {}
+      const html = await auditOperation(
+        'VIEW_RECORD',
+        auditEvent,
+        async () => {
+          const templateValues = await getCaseAndTemplateValues(req)
 
-      const orderTitle = getOrderTitle(communityResponse)
-      const formattedName = formatName(templateValues.data.defendantName)
-      templateValues.title = formattedName + ' - ' + orderTitle
-      templateValues.heading = orderTitle
+          const {
+            data: { crn }
+          } = templateValues
 
-      res.render('case-summary/case-summary-record-order', templateValues)
+          if (crn) {
+            auditEvent.subjectType = 'CRN'
+            auditEvent.subjectId = crn
+          }
+
+          let communityResponse = await getConviction(crn, convictionId)
+
+          if (communityResponse) {
+            const { active } = communityResponse
+            if (active) {
+              const sentenceDetails = await getSentenceDetails(crn, convictionId)
+              const custodyDetails = await getCustodyDetails(crn, convictionId)
+              communityResponse = {
+                ...communityResponse,
+                sentenceDetails,
+                custodyDetails
+              }
+            }
+          }
+
+          templateValues.data.communityData = communityResponse || {}
+
+          const orderTitle = getOrderTitle(communityResponse)
+          const formattedName = formatName(templateValues.data.defendantName)
+          templateValues.title = formattedName + ' - ' + orderTitle
+          templateValues.heading = orderTitle
+
+          return await new Promise((resolve, reject) => {
+            res.render('case-summary/case-summary-record-order', templateValues, (error, html) => {
+              if (error) return reject(error)
+              resolve(html)
+            })
+          })
+        }
+      )
+
+      res.send(html)
     })
   )
-
   router.get(
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/record/:convictionId/breach/:breachId',
     defaults,
