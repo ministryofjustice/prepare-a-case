@@ -8,6 +8,17 @@ const appSetup = require('../testUtils/appSetup')
 const { authenticationMiddleware } = require('../testUtils/mockAuthentication')
 const getOutcomeTypesListFilters = require('../../server/utils/getOutcomeTypesListFilters')
 const userPreferenceService = require('../../server/services/user-preference-service')
+const express = require('express')
+
+const mockLogAuditEvent = jest.fn()
+
+jest.mock('@ministryofjustice/hmpps-audit-client', () => ({
+  AuditServiceFactory: {
+    configureFromEnv: () => ({ logAuditEvent: mockLogAuditEvent })
+  }
+}))
+
+const { auditOperation } = require('../../server/services/audit-service')
 
 let roles
 // This needs mocking early, before 'requiring' jwt-decode
@@ -19,6 +30,10 @@ const defaults = require('../../server/routes/middleware/defaults')
 const healthcheck = require('../../server/routes/middleware/healthcheck')
 const features = require('../../server/utils/features')
 
+const auditedViewRoute = createRouter({
+  authenticationMiddleware,
+  auditOperation
+})
 const viewRoute = createRouter({
   authenticationMiddleware,
   auditOperation: (_action, _event, operation) => operation()
@@ -796,6 +811,122 @@ describe('Routes', () => {
             'NEW'
           )
         })
+    })
+  })
+
+  describe('View record auditing', () => {
+    const recordUrl = '/B14LO/hearing/hearing-1/defendant/defendant-1/record/conviction-1'
+    const options = { logOnError: true, throwOnError: false }
+
+    const createRecordTestApp = renderError => {
+      const testApp = express()
+
+      testApp.use((req, res, next) => {
+        req.id = 'request-123'
+        req.session = {}
+        res.locals.user = { username: 'test-user' }
+
+        res.render = (view, values, callback) => {
+          callback(renderError, 'rendered record')
+        }
+
+        next()
+      })
+
+      testApp.use(auditedViewRoute)
+      testApp.use((error, req, res, next) => {
+        if (res.headersSent) return next(error)
+        res.status(error.status || 500).send('error')
+      })
+
+      return testApp
+    }
+
+    beforeEach(() => {
+      mockLogAuditEvent.mockResolvedValue()
+      caseResponse = {
+        crn: 'D985513',
+        defendantName: 'Joe Bloggs'
+      }
+      communityResponse = {
+        active: false,
+        sentence: { description: 'Community order' }
+      }
+    })
+
+    it('records an attempt and success when the record renders', async () => {
+      const response = await request(createRecordTestApp()).get(recordUrl)
+
+      expect(response.statusCode).toBe(200)
+      expect(response.text).toBe('rendered record')
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, {
+        who: 'test-user',
+        what: 'VIEW_RECORD_ATTEMPT',
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: 'request-123',
+        details: {
+          hearingId: 'hearing-1',
+          defendantId: 'defendant-1',
+          convictionId: 'conviction-1'
+        }
+      }, options)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        who: 'test-user',
+        what: 'VIEW_RECORD_SUCCESS',
+        subjectType: 'CRN',
+        subjectId: 'D985513',
+        correlationId: 'request-123',
+        details: {
+          hearingId: 'hearing-1',
+          defendantId: 'defendant-1',
+          convictionId: 'conviction-1'
+        }
+      }, options)
+    })
+
+    it('records a failure without a CRN when the case lookup fails', async () => {
+      caseService.getCase.mockRejectedValueOnce(new Error('Case lookup failed'))
+
+      const response = await request(createRecordTestApp()).get(recordUrl)
+
+      expect(response.statusCode).toBe(500)
+      expect(communityService.getConviction).not.toHaveBeenCalled()
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        who: 'test-user',
+        what: 'VIEW_RECORD_FAILURE',
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: 'request-123',
+        details: {
+          hearingId: 'hearing-1',
+          defendantId: 'defendant-1',
+          convictionId: 'conviction-1',
+          failureReason: 'Unable to complete operation'
+        }
+      }, options)
+    })
+
+    it('records a failure with the CRN when rendering fails', async () => {
+      const response = await request(
+        createRecordTestApp(new Error('Render failed'))
+      ).get(recordUrl)
+
+      expect(response.statusCode).toBe(500)
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        who: 'test-user',
+        what: 'VIEW_RECORD_FAILURE',
+        subjectType: 'CRN',
+        subjectId: 'D985513',
+        correlationId: 'request-123',
+        details: {
+          hearingId: 'hearing-1',
+          defendantId: 'defendant-1',
+          convictionId: 'conviction-1',
+          failureReason: 'Unable to complete operation'
+        }
+      }, options)
     })
   })
 })

@@ -26,7 +26,12 @@ const nunjucksFilters = require('../../utils/nunjucksFilters')
 
 const getCaseAndTemplateValues = require('./getCaseTemplateValuesHelper')({ getCase })
 
-const getProbationRecordHandler = require('./getProbationRecordRouteHandler')({ getProbationRecord }, getCaseAndTemplateValues)
+const createProbationRecordHandler = auditOperation =>
+  require('./getProbationRecordRouteHandler')(
+    { getProbationRecord },
+    getCaseAndTemplateValues,
+    auditOperation
+  )
 
 const getMatchingRecordHandler = require('./matchRecords/matchingRecordRouteHandler')(getMatchDetails, getCaseAndTemplateValues)
 
@@ -83,7 +88,7 @@ const setNotificationPreviewHandler = require('./notifications/setNotificationPr
 
 module.exports = {
   getCaseAndTemplateValues,
-  getProbationRecordHandler,
+  createProbationRecordHandler,
   getMatchingRecordHandler,
   getCancelMatchRouteHandler,
   postDefendantMatchRouteHandler,

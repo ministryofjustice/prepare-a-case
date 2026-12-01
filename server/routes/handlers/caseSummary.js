@@ -49,6 +49,8 @@ const renderCaseSummary = async (utils, req, res, auditEvent) => {
     error.auditFailureReason = 'An error occurred when attempting to load Case Summary'
     throw error
   }
+  auditEvent.details.showAllPreviousHearings = req.session.showPreviousHearings === templateValues.data.caseId
+  auditEvent.details.showPreviousComments = req.session.showPreviousComments === templateValues.data.caseId
   if (templateValues.data.crn) {
     auditEvent.subjectType = 'CRN'
     auditEvent.subjectId = templateValues.data.crn
