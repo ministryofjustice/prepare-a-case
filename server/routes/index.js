@@ -34,7 +34,7 @@ const { health } = require('./middleware/healthcheck')
 const { defaults } = require('./middleware/defaults')
 const {
   getCaseAndTemplateValues,
-  getProbationRecordHandler,
+  createProbationRecordHandler,
   getMatchingRecordHandler,
   getCancelMatchRouteHandler,
   postDefendantMatchRouteHandler,
@@ -75,6 +75,7 @@ const { formatName } = require('../utils/nunjucksFilters')
 module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
   const router = express.Router()
   const caseSummaryHandler = createCaseSummaryHandler(auditOperation)
+  const getProbationRecordHandler = createProbationRecordHandler(auditOperation)
   router.use(authenticationMiddleware())
   router.use(health)
   router.use(setOriginScreenUrl)
