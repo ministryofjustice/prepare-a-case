@@ -11,6 +11,27 @@ const caseSummaryHandler = utils => async (req, res) => {
   if (req.method === 'POST') {
     return caseSummaryPostHandler(utils)(req, res)
   }
+
+  const auditEvent = {
+    who: res.locals.user.username,
+    subjectType: 'NOT_APPLICABLE',
+    correlationId: req.id,
+    details: {
+      hearingId: req.params.hearingId,
+      defendantId: req.params.defendantId
+    }
+  }
+
+  const html = await utils.auditOperation(
+    'VIEW_CASE_SUMMARY',
+    auditEvent,
+    () => renderCaseSummary(utils, req, res, auditEvent)
+  )
+
+  res.send(html)
+}
+
+const renderCaseSummary = async (utils, req, res, auditEvent) => {
   // build outcome types list for select controls
   const outcomeTypeList = await utils.getOutcomeTypesListFilters()
   const outcomeTypeItems = outcomeTypeList.items
@@ -22,6 +43,16 @@ const caseSummaryHandler = utils => async (req, res) => {
 
   const { session, path, params: { courtCode } } = req
   const templateValues = await utils.getCaseAndTemplateValues(req)
+  if (templateValues.isError) {
+    const error = new Error('Failed to load case summary')
+    error.status = templateValues.status || 500
+    error.auditFailureReason = 'An error occurred when attempting to load Case Summary'
+    throw error
+  }
+  if (templateValues.data.crn) {
+    auditEvent.subjectType = 'CRN'
+    auditEvent.subjectId = templateValues.data.crn
+  }
   const formattedName = formatName(templateValues.data.defendantName)
   templateValues.title = formattedName + ' - ' + 'Case summary'
   templateValues.toggleOutcomeSuccessMessage = req.flash('toggle-outcome-success')
@@ -80,7 +111,12 @@ const caseSummaryHandler = utils => async (req, res) => {
   session.backLink = path
   session.caseCommentBlankError = undefined
 
-  res.render('case-summary/case-summary', templateValues)
+  return await new Promise((resolve, reject) => {
+    res.render('case-summary/case-summary', templateValues, (error, html) => {
+      if (error) return reject(error)
+      resolve(html)
+    })
+  })
 }
 const caseSummaryPostHandler = utils => async (req, res) => {
 }

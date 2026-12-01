@@ -67,7 +67,13 @@ const updateCaseCommentHandler = require('./getUpdateCommentRequestHandler')({ u
 
 const pagedCaseListRouteHandler = require('./getPagedCaseListRouteHandler')({ getPagedCaseList }, { getPreferences, updatePreferences, getFilters, setFilters })
 
-const caseSummaryHandler = require('./caseSummary')({ getOutcomeTypesListFilters, getCaseAndTemplateValues, nunjucksFilters, updateHearingOutcomeToResulted })
+const createCaseSummaryHandler = auditOperation => require('./caseSummary')({
+  getOutcomeTypesListFilters,
+  getCaseAndTemplateValues,
+  nunjucksFilters,
+  updateHearingOutcomeToResulted,
+  auditOperation
+})
 
 const setNotificationHandler = require('./notifications/setNotification').get()
 
@@ -98,7 +104,7 @@ module.exports = {
   cancelCaseCommentDraftHandler,
   updateCaseCommentHandler,
   pagedCaseListRouteHandler,
-  caseSummaryHandler,
+  createCaseSummaryHandler,
   setNotificationHandler,
   setNotificationPostHandler,
   setNotificationPreviewHandler

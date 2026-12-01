@@ -28,6 +28,7 @@ const { authenticationMiddleware } = auth
 const catchErrors = require('./routes/handlers/catchAsyncErrors')
 const { context } = require('@opentelemetry/api')
 const userContext = require('./utils/userContext')
+const { randomUUID } = require('crypto')
 
 const authLogoutUrl = `${config.apis.oauth2.redirect}/logout?client_id=${config.apis.oauth2.apiClientId}&redirect_uri=${config.domain}`
 
@@ -48,8 +49,17 @@ if (!config.settings.reduceStdoutNoise) {
 
 nunjucksSetup(app, path)
 
-module.exports = function createApp ({ signInService }) {
+module.exports = function createApp ({ signInService, auditOperation }) {
   auth.init(signInService)
+  app.use((req, res, next) => {
+    const headerName = 'X-Request-Id'
+    const incomingId = req.get(headerName)
+    const id = incomingId === undefined ? randomUUID() : incomingId
+
+    res.set(headerName, id)
+    req.id = id
+    next()
+  })
 
   // Configure Express for running behind proxies
   // https://expressjs.com/en/guide/behind-proxies.html
@@ -154,14 +164,14 @@ module.exports = function createApp ({ signInService }) {
           url: req.url,
           method: req.method,
           protocol: req.protocol,
-          requestId: req.requestId
+          requestId: req.id
         }
       })
     }
     res.on('finish', function () {
       if (!config.settings.reduceStdoutNoise && res.statusCode < 400) {
         res.responseTime = new Date() - startTime
-        res.requestId = req.requestId
+        res.requestId = req.id
         log.info({
           res: {
             statusCode: res.statusCode,
@@ -259,7 +269,8 @@ module.exports = function createApp ({ signInService }) {
   app.use(
     '/',
     createRouter({
-      authenticationMiddleware
+      authenticationMiddleware,
+      auditOperation
     })
   )
 
