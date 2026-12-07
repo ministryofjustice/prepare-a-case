@@ -604,19 +604,61 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/record/:convictionId/licence-details',
     defaults,
     catchErrors(async (req, res) => {
-      const templateValues = await getCaseAndTemplateValues(req)
-      const formattedName = formatName(templateValues.data.defendantName)
-      const heading = 'Licence conditions details'
-      templateValues.heading = heading
-      templateValues.title = formattedName + ' - ' + heading
+      const { hearingId, defendantId, convictionId } = req.params
 
-      const {
-        data: { crn }
-      } = templateValues
-      const communityResponse = await getProbationRecord(crn)
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, convictionId }
+      }
 
-      templateValues.data.communityData = communityResponse || {}
-      res.render('case-summary/case-summary-record-order-licence', templateValues)
+      const result = await auditOperation(
+        'VIEW_LICENCE_CONDITION_DETAILS',
+        auditEvent,
+        async () => {
+          const templateValues = await getCaseAndTemplateValues(req)
+          const errorMessage = 'An error occurred when attempting to load license details'
+
+          if (templateValues.isError) {
+            const error = new Error(errorMessage)
+            error.auditFailureReason = errorMessage
+            throw error
+          }
+
+          const formattedName = formatName(templateValues.data.defendantName)
+          const heading = 'Licence conditions details'
+          templateValues.heading = heading
+          templateValues.title = formattedName + ' - ' + heading
+
+          const { crn } = templateValues.data
+
+          if (crn) {
+            auditEvent.subjectType = 'CRN'
+            auditEvent.subjectId = crn
+          }
+
+          const communityResponse = await getProbationRecord(crn)
+          templateValues.data.communityData = communityResponse || {}
+
+          const html = await new Promise((resolve, reject) => {
+            res.render('case-summary/case-summary-record-order-licence', templateValues, (error, html) => {
+              if (error) return reject(error)
+              resolve(html)
+            })
+          })
+
+          return {
+            html,
+            failureReason: communityResponse?.status >= 400
+              ? errorMessage
+              : undefined
+          }
+        },
+        result => result.failureReason
+      )
+
+      res.send(result.html)
     })
   )
 

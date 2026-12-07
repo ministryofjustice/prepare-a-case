@@ -929,4 +929,139 @@ describe('Routes', () => {
       }, options)
     })
   })
+
+  describe('Licence details auditing', () => {
+    const url = '/B14LO/hearing/hearing-1/defendant/defendant-1/record/conviction-1/licence-details'
+    const options = { logOnError: true, throwOnError: false }
+    const details = {
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      convictionId: 'conviction-1'
+    }
+    const attempt = {
+      who: 'test-user',
+      what: 'VIEW_LICENCE_CONDITION_DETAILS_ATTEMPT',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details
+    }
+    const errorMessage = 'An error occurred when attempting to load license details'
+
+    const createLicenceTestApp = render => {
+      const testApp = express()
+
+      testApp.use((req, res, next) => {
+        req.id = 'request-123'
+        req.session = {}
+        res.locals.user = { username: 'test-user' }
+        res.render = render
+        next()
+      })
+
+      testApp.use(auditedViewRoute)
+      testApp.use((error, req, res, next) => {
+        if (res.headersSent) return next(error)
+        res.status(error.status || 500).send('error')
+      })
+
+      return testApp
+    }
+
+    const expectAudit = (outcome, subject, failureReason) => {
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, attempt, options)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        who: 'test-user',
+        what: `VIEW_LICENCE_CONDITION_DETAILS_${outcome}`,
+        ...subject,
+        correlationId: 'request-123',
+        details: failureReason ? { ...details, failureReason } : details
+      }, options)
+    }
+
+    const crnSubject = { subjectType: 'CRN', subjectId: 'D985513' }
+    const noSubject = { subjectType: 'NOT_APPLICABLE' }
+
+    let render
+
+    beforeEach(() => {
+      mockLogAuditEvent.mockResolvedValue()
+      caseResponse = { crn: 'D985513', defendantName: 'Joe Bloggs' }
+      communityResponse = { convictions: [{ convictionId: 'conviction-1' }] }
+      render = jest.fn((view, values, callback) => callback(null, 'rendered licence details'))
+    })
+
+    it('records an attempt before lookup and success after rendering', async () => {
+      const response = await request(createLicenceTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(200)
+      expect(response.text).toBe('rendered licence details')
+      expect(caseService.getCase).toHaveBeenCalledWith('hearing-1', 'defendant-1')
+      expect(communityService.getProbationRecord).toHaveBeenCalledWith('D985513')
+      expect(render).toHaveBeenCalledWith(
+        'case-summary/case-summary-record-order-licence',
+        expect.objectContaining({
+          heading: 'Licence conditions details',
+          title: 'Joe Bloggs - Licence conditions details',
+          data: expect.objectContaining({ communityData: communityResponse })
+        }),
+        expect.any(Function)
+      )
+      expectAudit('SUCCESS', crnSubject)
+      expect(mockLogAuditEvent.mock.invocationCallOrder[0])
+        .toBeLessThan(caseService.getCase.mock.invocationCallOrder[0])
+      expect(render.mock.invocationCallOrder[0])
+        .toBeLessThan(mockLogAuditEvent.mock.invocationCallOrder[1])
+    })
+
+    it('records failure without a CRN when the case lookup returns an error', async () => {
+      caseResponse = { isError: true, status: 500 }
+
+      const response = await request(createLicenceTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(communityService.getProbationRecord).not.toHaveBeenCalled()
+      expect(render).not.toHaveBeenCalled()
+      expectAudit('FAILURE', noSubject, errorMessage)
+    })
+
+    it.each([403, 500])(
+      'records failure for a probation response with status %i but still renders the page',
+      async status => {
+        communityResponse = { status }
+
+        const response = await request(createLicenceTestApp(render)).get(url)
+
+        expect(response.statusCode).toBe(200)
+        expect(response.text).toBe('rendered licence details')
+        expect(render).toHaveBeenCalledWith(
+          'case-summary/case-summary-record-order-licence',
+          expect.objectContaining({
+            data: expect.objectContaining({ communityData: communityResponse })
+          }),
+          expect.any(Function)
+        )
+        expectAudit('FAILURE', crnSubject, errorMessage)
+      }
+    )
+
+    it('records failure with the CRN when the probation lookup throws', async () => {
+      communityService.getProbationRecord.mockRejectedValueOnce(new Error('Lookup failed'))
+
+      const response = await request(createLicenceTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(render).not.toHaveBeenCalled()
+      expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
+    })
+
+    it('records failure with the CRN when rendering fails', async () => {
+      render.mockImplementation((view, values, callback) => callback(new Error('Render failed')))
+
+      const response = await request(createLicenceTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
+    })
+  })
 })
