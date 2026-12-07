@@ -555,35 +555,67 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/record/:convictionId/breach/:breachId',
     defaults,
     catchErrors(async (req, res) => {
-      const templateValues = await getCaseAndTemplateValues(req)
-      const formattedName = formatName(templateValues.data.defendantName)
-      const heading = 'Breach details'
-      templateValues.heading = heading
-      templateValues.title = formattedName + ' - ' + heading
+      const { hearingId, defendantId, convictionId, breachId } = req.params
 
-      const {
-        params: { convictionId, breachId }
-      } = req
-      const {
-        data: { crn }
-      } = templateValues
-      const communityResponse = await getProbationRecord(crn)
-
-      const breachData = communityResponse.convictions
-        .find(
-          conviction =>
-            conviction.convictionId.toString() === convictionId.toString()
-        )
-        .breaches.find(
-          breach => breach.breachId.toString() === breachId.toString()
-        )
-
-      const breachDetails = await getBreachDetails(crn, convictionId, breachId)
-      templateValues.data.communityData = {
-        ...breachData,
-        ...breachDetails
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, convictionId, breachId }
       }
-      res.render('case-summary/case-summary-record-order-breach', templateValues)
+
+      const html = await auditOperation(
+        'VIEW_BREACH_DETAILS',
+        auditEvent,
+        async () => {
+          const templateValues = await getCaseAndTemplateValues(req)
+
+          if (templateValues.isError) {
+            const errorMessage = 'An error occurred when attempting to load breach details'
+            const error = new Error(errorMessage)
+            error.auditFailureReason = errorMessage
+            throw error
+          }
+
+          const formattedName = formatName(templateValues.data.defendantName)
+          const heading = 'Breach details'
+          templateValues.heading = heading
+          templateValues.title = formattedName + ' - ' + heading
+
+          const { crn } = templateValues.data
+
+          if (crn) {
+            auditEvent.subjectType = 'CRN'
+            auditEvent.subjectId = crn
+          }
+
+          const communityResponse = await getProbationRecord(crn)
+
+          const breachData = communityResponse.convictions
+            .find(
+              conviction =>
+                conviction.convictionId.toString() === convictionId.toString()
+            )
+            .breaches.find(
+              breach => breach.breachId.toString() === breachId.toString()
+            )
+
+          const breachDetails = await getBreachDetails(crn, convictionId, breachId)
+          templateValues.data.communityData = {
+            ...breachData,
+            ...breachDetails
+          }
+
+          return await new Promise((resolve, reject) => {
+            res.render('case-summary/case-summary-record-order-breach', templateValues, (error, html) => {
+              if (error) return reject(error)
+              resolve(html)
+            })
+          })
+        }
+      )
+
+      res.send(html)
     })
   )
 

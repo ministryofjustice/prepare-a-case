@@ -277,7 +277,8 @@ module.exports = function createApp ({ signInService, auditOperation }) {
   app.use(
     '/:courtCode/attachments',
     createAttachmentsRouter({
-      authenticationMiddleware
+      authenticationMiddleware,
+      auditOperation
     })
   )
 

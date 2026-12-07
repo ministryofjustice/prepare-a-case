@@ -1064,4 +1064,195 @@ describe('Routes', () => {
       expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
     })
   })
+
+  describe('Breach details auditing', () => {
+    const url = '/B14LO/hearing/hearing-1/defendant/defendant-1/record/conviction-1/breach/breach-1'
+    const options = { logOnError: true, throwOnError: false }
+    const details = {
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      convictionId: 'conviction-1',
+      breachId: 'breach-1'
+    }
+    const crnSubject = { subjectType: 'CRN', subjectId: 'D985513' }
+    const noSubject = { subjectType: 'NOT_APPLICABLE' }
+
+    const createBreachTestApp = render => {
+      const testApp = express()
+
+      testApp.use((req, res, next) => {
+        req.id = 'request-123'
+        req.session = {}
+        res.locals.user = { username: 'test-user' }
+        res.render = render
+        next()
+      })
+
+      testApp.use(auditedViewRoute)
+      testApp.use((error, req, res, next) => {
+        if (res.headersSent) return next(error)
+        res.status(error.status || 500).send('error')
+      })
+
+      return testApp
+    }
+
+    const expectAudit = (outcome, subject, failureReason) => {
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, {
+        who: 'test-user',
+        what: 'VIEW_BREACH_DETAILS_ATTEMPT',
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: 'request-123',
+        details
+      }, options)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        who: 'test-user',
+        what: `VIEW_BREACH_DETAILS_${outcome}`,
+        ...subject,
+        correlationId: 'request-123',
+        details: failureReason ? { ...details, failureReason } : details
+      }, options)
+    }
+
+    let render
+
+    beforeEach(() => {
+      mockLogAuditEvent.mockResolvedValue()
+      caseResponse = {
+        crn: 'D985513',
+        defendantName: 'Joe Bloggs'
+      }
+      communityResponse = {
+        convictions: [{
+          convictionId: 'conviction-1',
+          breaches: [{
+            breachId: 'breach-1',
+            description: 'Community Order/SSO Breach',
+            status: 'In progress'
+          }]
+        }]
+      }
+      communityService.getBreachDetails.mockResolvedValue({
+        status: 'Breach Summons Issued',
+        notes: 'Breach notes'
+      })
+      render = jest.fn((view, values, callback) => {
+        callback(null, 'rendered breach details')
+      })
+    })
+
+    it('records an attempt before lookup and success after rendering', async () => {
+      const response = await request(createBreachTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(200)
+      expect(response.text).toBe('rendered breach details')
+      expect(caseService.getCase).toHaveBeenCalledWith('hearing-1', 'defendant-1')
+      expect(communityService.getProbationRecord).toHaveBeenCalledWith('D985513')
+      expect(communityService.getBreachDetails).toHaveBeenCalledWith(
+        'D985513',
+        'conviction-1',
+        'breach-1'
+      )
+      expect(render).toHaveBeenCalledWith(
+        'case-summary/case-summary-record-order-breach',
+        expect.objectContaining({
+          heading: 'Breach details',
+          title: 'Joe Bloggs - Breach details',
+          data: expect.objectContaining({
+            communityData: {
+              breachId: 'breach-1',
+              description: 'Community Order/SSO Breach',
+              status: 'Breach Summons Issued',
+              notes: 'Breach notes'
+            }
+          })
+        }),
+        expect.any(Function)
+      )
+      expectAudit('SUCCESS', crnSubject)
+      expect(mockLogAuditEvent.mock.invocationCallOrder[0])
+        .toBeLessThan(caseService.getCase.mock.invocationCallOrder[0])
+      expect(render.mock.invocationCallOrder[0])
+        .toBeLessThan(mockLogAuditEvent.mock.invocationCallOrder[1])
+    })
+
+    it('records failure without a CRN when the case lookup returns an error', async () => {
+      caseResponse = { isError: true, status: 500 }
+
+      const response = await request(createBreachTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(communityService.getProbationRecord).not.toHaveBeenCalled()
+      expect(communityService.getBreachDetails).not.toHaveBeenCalled()
+      expect(render).not.toHaveBeenCalled()
+      expectAudit(
+        'FAILURE',
+        noSubject,
+        'An error occurred when attempting to load breach details'
+      )
+    })
+
+    it('records failure without a CRN when the case lookup throws', async () => {
+      caseService.getCase.mockRejectedValueOnce(new Error('Case lookup failed'))
+
+      const response = await request(createBreachTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(communityService.getProbationRecord).not.toHaveBeenCalled()
+      expect(communityService.getBreachDetails).not.toHaveBeenCalled()
+      expect(render).not.toHaveBeenCalled()
+      expectAudit('FAILURE', noSubject, 'Unable to complete operation')
+    })
+
+    it.each([403, 500])(
+      'records failure with the CRN when the probation response has status %i',
+      async status => {
+        communityResponse = { status }
+
+        const response = await request(createBreachTestApp(render)).get(url)
+
+        expect(response.statusCode).toBe(500)
+        expect(communityService.getBreachDetails).not.toHaveBeenCalled()
+        expect(render).not.toHaveBeenCalled()
+        expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
+      }
+    )
+
+    it('records failure with the CRN when the probation lookup throws', async () => {
+      communityService.getProbationRecord.mockRejectedValueOnce(
+        new Error('Probation lookup failed')
+      )
+
+      const response = await request(createBreachTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(communityService.getBreachDetails).not.toHaveBeenCalled()
+      expect(render).not.toHaveBeenCalled()
+      expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
+    })
+
+    it('records failure with the CRN when the breach details lookup throws', async () => {
+      communityService.getBreachDetails.mockRejectedValueOnce(
+        new Error('Breach lookup failed')
+      )
+
+      const response = await request(createBreachTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(render).not.toHaveBeenCalled()
+      expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
+    })
+
+    it('records failure with the CRN when rendering fails', async () => {
+      render.mockImplementation((view, values, callback) => {
+        callback(new Error('Render failed'))
+      })
+
+      const response = await request(createBreachTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
+    })
+  })
 })
