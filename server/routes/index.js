@@ -571,7 +571,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
           const templateValues = await getCaseAndTemplateValues(req)
 
           if (templateValues.isError) {
-            const errorMessage = 'An error occurred when attempting to load breach details'
+            const errorMessage = 'An error occurred when attempting to load Breach details'
             const error = new Error(errorMessage)
             error.auditFailureReason = errorMessage
             throw error
@@ -650,7 +650,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         auditEvent,
         async () => {
           const templateValues = await getCaseAndTemplateValues(req)
-          const errorMessage = 'An error occurred when attempting to load license details'
+          const errorMessage = 'An error occurred when attempting to load Licence conditions details'
 
           if (templateValues.isError) {
             const error = new Error(errorMessage)
@@ -698,21 +698,60 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/risk',
     defaults,
     catchErrors(async (req, res) => {
-      const templateValues = await getCaseAndTemplateValues(req)
-      const formattedName = formatName(templateValues.data.defendantName)
-      templateValues.title = formattedName + ' - ' + 'Risk register'
+      const { hearingId, defendantId } = req.params
 
-      const {
-        data: { crn }
-      } = templateValues
-
-      templateValues.data.riskData = await getRiskDetails(crn)
-
-      templateValues.params = {
-        ...templateValues.params
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId }
       }
 
-      res.render('case-summary/case-summary-risk', templateValues)
+      const result = await auditOperation(
+        'VIEW_RISK_REGISTER',
+        auditEvent,
+        async () => {
+          const templateValues = await getCaseAndTemplateValues(req)
+          const formattedName = formatName(templateValues.data.defendantName)
+          templateValues.title = formattedName + ' - Risk register'
+
+          const { crn } = templateValues.data
+
+          if (crn) {
+            auditEvent.subjectType = 'CRN'
+            auditEvent.subjectId = crn
+          }
+
+          let riskLookupStatus
+          const riskData = await getRiskDetails(crn, status => {
+            riskLookupStatus = status
+          })
+          templateValues.data.riskData = riskData
+
+          templateValues.params = {
+            ...templateValues.params
+          }
+
+          const html = await new Promise((resolve, reject) => {
+            res.render('case-summary/case-summary-risk', templateValues, (error, html) => {
+              if (error) return reject(error)
+              resolve(html)
+            })
+          })
+
+          return {
+            html,
+            failureReason: riskLookupStatus === 403 || riskData?.status === 403
+              ? 'Access to risk register restricted'
+              : riskLookupStatus >= 400
+                ? 'Unable to load risk register'
+                : undefined
+          }
+        },
+        result => result.failureReason
+      )
+
+      res.send(result.html)
     })
   )
 

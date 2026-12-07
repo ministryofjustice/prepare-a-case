@@ -503,7 +503,10 @@ describe('Routes', () => {
       'f76f1dfe-c41e-4242-b5fa-865d7dd2ce57',
       '062c670d-fdf6-441f-99e1-d2ce0c3a3846'
     )
-    expect(communityService.getRiskDetails).toHaveBeenCalledWith('D985513')
+    expect(communityService.getRiskDetails).toHaveBeenCalledWith(
+      'D985513',
+      expect.any(Function)
+    )
     expect(response.text).toContain('POSSIBLE MAPPA')
     expect(response.text).toContain('POSSIBLE SFO')
     return response
@@ -945,7 +948,7 @@ describe('Routes', () => {
       correlationId: 'request-123',
       details
     }
-    const errorMessage = 'An error occurred when attempting to load license details'
+    const errorMessage = 'An error occurred when attempting to load Licence conditions details'
 
     const createLicenceTestApp = render => {
       const testApp = express()
@@ -1189,7 +1192,7 @@ describe('Routes', () => {
       expectAudit(
         'FAILURE',
         noSubject,
-        'An error occurred when attempting to load breach details'
+        'An error occurred when attempting to load Breach details'
       )
     })
 
@@ -1250,6 +1253,136 @@ describe('Routes', () => {
       })
 
       const response = await request(createBreachTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
+    })
+  })
+
+  describe('Risk register auditing', () => {
+    const url = '/B14LO/hearing/hearing-1/defendant/defendant-1/risk'
+    const options = { logOnError: true, throwOnError: false }
+    const details = { hearingId: 'hearing-1', defendantId: 'defendant-1' }
+
+    const createRiskTestApp = render => {
+      const testApp = express()
+
+      testApp.use((req, res, next) => {
+        req.id = 'request-123'
+        req.session = {}
+        res.locals.user = { username: 'test-user' }
+        res.render = render
+        next()
+      })
+
+      testApp.use(auditedViewRoute)
+      testApp.use((error, req, res, next) => {
+        if (res.headersSent) return next(error)
+        res.status(error.status || 500).send('error')
+      })
+
+      return testApp
+    }
+
+    const expectAudit = (outcome, subject, failureReason) => {
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, {
+        who: 'test-user',
+        what: 'VIEW_RISK_REGISTER_ATTEMPT',
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: 'request-123',
+        details
+      }, options)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        who: 'test-user',
+        what: `VIEW_RISK_REGISTER_${outcome}`,
+        ...subject,
+        correlationId: 'request-123',
+        details: failureReason ? { ...details, failureReason } : details
+      }, options)
+    }
+
+    const crnSubject = { subjectType: 'CRN', subjectId: 'D985513' }
+    const noSubject = { subjectType: 'NOT_APPLICABLE' }
+    let render
+
+    beforeEach(() => {
+      mockLogAuditEvent.mockResolvedValue()
+      caseResponse = { crn: 'D985513', defendantName: 'Joe Bloggs' }
+      render = jest.fn((view, values, callback) => callback(null, 'rendered risk register'))
+    })
+
+    it('records success after rendering the risk register', async () => {
+      const riskData = [{ active: true }]
+      communityService.getRiskDetails.mockResolvedValueOnce(riskData)
+
+      const response = await request(createRiskTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(200)
+      expect(response.text).toBe('rendered risk register')
+      expect(communityService.getRiskDetails).toHaveBeenCalledWith(
+        'D985513',
+        expect.any(Function)
+      )
+      expect(render).toHaveBeenCalledWith(
+        'case-summary/case-summary-risk',
+        expect.objectContaining({
+          title: 'Joe Bloggs - Risk register',
+          data: expect.objectContaining({ riskData })
+        }),
+        expect.any(Function)
+      )
+      expectAudit('SUCCESS', crnSubject)
+    })
+
+    it.each([
+      [403, { status: 403, userMessage: 'Restricted' }, 'Access to risk register restricted'],
+      [500, {}, 'Unable to load risk register']
+    ])('records failure for HTTP %i while preserving the rendered response', async (status, riskData, reason) => {
+      communityService.getRiskDetails.mockImplementationOnce(async (crn, onHttpError) => {
+        onHttpError(status)
+        return riskData
+      })
+
+      const response = await request(createRiskTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(200)
+      expect(response.text).toBe('rendered risk register')
+      expect(render).toHaveBeenCalledWith(
+        'case-summary/case-summary-risk',
+        expect.objectContaining({
+          data: expect.objectContaining({ riskData })
+        }),
+        expect.any(Function)
+      )
+      expectAudit('FAILURE', crnSubject, reason)
+    })
+
+    it('records failure without a CRN when the case lookup fails', async () => {
+      caseResponse = { isError: true, status: 500 }
+
+      const response = await request(createRiskTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(communityService.getRiskDetails).not.toHaveBeenCalled()
+      expectAudit('FAILURE', noSubject, 'Unable to complete operation')
+    })
+
+    it('records failure with the CRN when the risk lookup throws', async () => {
+      communityService.getRiskDetails.mockRejectedValueOnce(new Error('Lookup failed'))
+
+      const response = await request(createRiskTestApp(render)).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(render).not.toHaveBeenCalled()
+      expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
+    })
+
+    it('records failure with the CRN when rendering fails', async () => {
+      communityService.getRiskDetails.mockResolvedValueOnce([])
+      render.mockImplementation((view, values, callback) => callback(new Error('Render failed')))
+
+      const response = await request(createRiskTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expectAudit('FAILURE', crnSubject, 'Unable to complete operation')

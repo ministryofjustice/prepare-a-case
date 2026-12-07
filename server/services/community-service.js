@@ -69,13 +69,14 @@ const getProbationStatusDetails = async crn => {
   return res.status >= 400 ? res : res.data
 }
 
-const getRiskDetails = async crn => {
+const getRiskDetails = async (crn, onHttpError = () => {}) => {
   let res
   try {
     res = await request(`${apiUrl}/offender/${crn}/registrations`) || { data: {} }
   } catch (e) {
     logger.error(e, 'Error occurred while getting registrations')
     preProcessHttpClientError(e)
+    onHttpError(e.response.status)
     return e.response?.data
   }
   return res.data
