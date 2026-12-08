@@ -177,6 +177,26 @@ describe('Routes', () => {
       : `${courtCode}/hearing/${hearingId}/defendant/${defendantId}/summary`
   })
 
+  const createAuditTestApp = render => {
+    const testApp = express()
+
+    testApp.use((req, res, next) => {
+      req.id = 'request-123'
+      req.session = {}
+      res.locals.user = { username: 'test-user' }
+      if (render) res.render = render
+      next()
+    })
+
+    testApp.use(auditedViewRoute)
+    testApp.use((error, req, res, next) => {
+      if (res.headersSent) return next(error)
+      res.status(error.status || 500).send('error')
+    })
+
+    return testApp
+  }
+
   let enabledHearingOutcomes
 
   beforeAll(async () => {
@@ -821,29 +841,10 @@ describe('Routes', () => {
     const recordUrl = '/B14LO/hearing/hearing-1/defendant/defendant-1/record/conviction-1'
     const options = { logOnError: true, throwOnError: false }
 
-    const createRecordTestApp = renderError => {
-      const testApp = express()
-
-      testApp.use((req, res, next) => {
-        req.id = 'request-123'
-        req.session = {}
-        res.locals.user = { username: 'test-user' }
-
-        res.render = (view, values, callback) => {
-          callback(renderError, 'rendered record')
-        }
-
-        next()
+    const createRecordTestApp = renderError =>
+      createAuditTestApp((view, values, callback) => {
+        callback(renderError, 'rendered record')
       })
-
-      testApp.use(auditedViewRoute)
-      testApp.use((error, req, res, next) => {
-        if (res.headersSent) return next(error)
-        res.status(error.status || 500).send('error')
-      })
-
-      return testApp
-    }
 
     beforeEach(() => {
       mockLogAuditEvent.mockResolvedValue()
@@ -950,26 +951,6 @@ describe('Routes', () => {
     }
     const errorMessage = 'An error occurred when attempting to load Licence conditions details'
 
-    const createLicenceTestApp = render => {
-      const testApp = express()
-
-      testApp.use((req, res, next) => {
-        req.id = 'request-123'
-        req.session = {}
-        res.locals.user = { username: 'test-user' }
-        res.render = render
-        next()
-      })
-
-      testApp.use(auditedViewRoute)
-      testApp.use((error, req, res, next) => {
-        if (res.headersSent) return next(error)
-        res.status(error.status || 500).send('error')
-      })
-
-      return testApp
-    }
-
     const expectAudit = (outcome, subject, failureReason) => {
       expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
       expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, attempt, options)
@@ -995,7 +976,7 @@ describe('Routes', () => {
     })
 
     it('records an attempt before lookup and success after rendering', async () => {
-      const response = await request(createLicenceTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(200)
       expect(response.text).toBe('rendered licence details')
@@ -1020,7 +1001,7 @@ describe('Routes', () => {
     it('records failure without a CRN when the case lookup returns an error', async () => {
       caseResponse = { isError: true, status: 500 }
 
-      const response = await request(createLicenceTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expect(communityService.getProbationRecord).not.toHaveBeenCalled()
@@ -1033,7 +1014,7 @@ describe('Routes', () => {
       async status => {
         communityResponse = { status }
 
-        const response = await request(createLicenceTestApp(render)).get(url)
+        const response = await request(createAuditTestApp(render)).get(url)
 
         expect(response.statusCode).toBe(200)
         expect(response.text).toBe('rendered licence details')
@@ -1051,7 +1032,7 @@ describe('Routes', () => {
     it('records failure with the CRN when the probation lookup throws', async () => {
       communityService.getProbationRecord.mockRejectedValueOnce(new Error('Lookup failed'))
 
-      const response = await request(createLicenceTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expect(render).not.toHaveBeenCalled()
@@ -1061,7 +1042,7 @@ describe('Routes', () => {
     it('records failure with the CRN when rendering fails', async () => {
       render.mockImplementation((view, values, callback) => callback(new Error('Render failed')))
 
-      const response = await request(createLicenceTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
@@ -1079,26 +1060,6 @@ describe('Routes', () => {
     }
     const crnSubject = { subjectType: 'CRN', subjectId: 'D985513' }
     const noSubject = { subjectType: 'NOT_APPLICABLE' }
-
-    const createBreachTestApp = render => {
-      const testApp = express()
-
-      testApp.use((req, res, next) => {
-        req.id = 'request-123'
-        req.session = {}
-        res.locals.user = { username: 'test-user' }
-        res.render = render
-        next()
-      })
-
-      testApp.use(auditedViewRoute)
-      testApp.use((error, req, res, next) => {
-        if (res.headersSent) return next(error)
-        res.status(error.status || 500).send('error')
-      })
-
-      return testApp
-    }
 
     const expectAudit = (outcome, subject, failureReason) => {
       expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
@@ -1146,7 +1107,7 @@ describe('Routes', () => {
     })
 
     it('records an attempt before lookup and success after rendering', async () => {
-      const response = await request(createBreachTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(200)
       expect(response.text).toBe('rendered breach details')
@@ -1183,7 +1144,7 @@ describe('Routes', () => {
     it('records failure without a CRN when the case lookup returns an error', async () => {
       caseResponse = { isError: true, status: 500 }
 
-      const response = await request(createBreachTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expect(communityService.getProbationRecord).not.toHaveBeenCalled()
@@ -1199,7 +1160,7 @@ describe('Routes', () => {
     it('records failure without a CRN when the case lookup throws', async () => {
       caseService.getCase.mockRejectedValueOnce(new Error('Case lookup failed'))
 
-      const response = await request(createBreachTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expect(communityService.getProbationRecord).not.toHaveBeenCalled()
@@ -1213,7 +1174,7 @@ describe('Routes', () => {
       async status => {
         communityResponse = { status }
 
-        const response = await request(createBreachTestApp(render)).get(url)
+        const response = await request(createAuditTestApp(render)).get(url)
 
         expect(response.statusCode).toBe(500)
         expect(communityService.getBreachDetails).not.toHaveBeenCalled()
@@ -1227,7 +1188,7 @@ describe('Routes', () => {
         new Error('Probation lookup failed')
       )
 
-      const response = await request(createBreachTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expect(communityService.getBreachDetails).not.toHaveBeenCalled()
@@ -1240,7 +1201,7 @@ describe('Routes', () => {
         new Error('Breach lookup failed')
       )
 
-      const response = await request(createBreachTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expect(render).not.toHaveBeenCalled()
@@ -1252,7 +1213,7 @@ describe('Routes', () => {
         callback(new Error('Render failed'))
       })
 
-      const response = await request(createBreachTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
@@ -1263,26 +1224,6 @@ describe('Routes', () => {
     const url = '/B14LO/hearing/hearing-1/defendant/defendant-1/risk'
     const options = { logOnError: true, throwOnError: false }
     const details = { hearingId: 'hearing-1', defendantId: 'defendant-1' }
-
-    const createRiskTestApp = render => {
-      const testApp = express()
-
-      testApp.use((req, res, next) => {
-        req.id = 'request-123'
-        req.session = {}
-        res.locals.user = { username: 'test-user' }
-        res.render = render
-        next()
-      })
-
-      testApp.use(auditedViewRoute)
-      testApp.use((error, req, res, next) => {
-        if (res.headersSent) return next(error)
-        res.status(error.status || 500).send('error')
-      })
-
-      return testApp
-    }
 
     const expectAudit = (outcome, subject, failureReason) => {
       expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
@@ -1316,7 +1257,7 @@ describe('Routes', () => {
       const riskData = [{ active: true }]
       communityService.getRiskDetails.mockResolvedValueOnce(riskData)
 
-      const response = await request(createRiskTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(200)
       expect(response.text).toBe('rendered risk register')
@@ -1344,7 +1285,7 @@ describe('Routes', () => {
         return riskData
       })
 
-      const response = await request(createRiskTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(200)
       expect(response.text).toBe('rendered risk register')
@@ -1361,7 +1302,7 @@ describe('Routes', () => {
     it('records failure without a CRN when the case lookup fails', async () => {
       caseResponse = { isError: true, status: 500 }
 
-      const response = await request(createRiskTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expect(communityService.getRiskDetails).not.toHaveBeenCalled()
@@ -1371,7 +1312,7 @@ describe('Routes', () => {
     it('records failure with the CRN when the risk lookup throws', async () => {
       communityService.getRiskDetails.mockRejectedValueOnce(new Error('Lookup failed'))
 
-      const response = await request(createRiskTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expect(render).not.toHaveBeenCalled()
@@ -1382,7 +1323,7 @@ describe('Routes', () => {
       communityService.getRiskDetails.mockResolvedValueOnce([])
       render.mockImplementation((view, values, callback) => callback(new Error('Render failed')))
 
-      const response = await request(createRiskTestApp(render)).get(url)
+      const response = await request(createAuditTestApp(render)).get(url)
 
       expect(response.statusCode).toBe(500)
       expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
@@ -1407,25 +1348,6 @@ describe('Routes', () => {
 
     let auditDone
     let resolveAudit
-
-    const createDownloadTestApp = () => {
-      const testApp = express()
-
-      testApp.use((req, res, next) => {
-        req.id = 'request-123'
-        req.session = {}
-        res.locals.user = { username: 'test-user' }
-        next()
-      })
-
-      testApp.use(auditedViewRoute)
-      testApp.use((error, req, res, next) => {
-        if (res.headersSent) return next(error)
-        res.status(error.status || 500).send('error')
-      })
-
-      return testApp
-    }
 
     const expectAudit = (outcome, failureReason) => {
       expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
@@ -1454,7 +1376,7 @@ describe('Routes', () => {
         res.type('text/plain').send('document contents')
       })
 
-      const response = await request(createDownloadTestApp()).get(url)
+      const response = await request(createAuditTestApp()).get(url)
       await auditDone
 
       expect(response.statusCode).toBe(200)
@@ -1483,7 +1405,7 @@ describe('Routes', () => {
         }
       })
 
-      const response = await request(createDownloadTestApp()).get(url)
+      const response = await request(createAuditTestApp()).get(url)
       await auditDone
 
       expect(response.statusCode).toBe(500)
@@ -1495,7 +1417,7 @@ describe('Routes', () => {
         next(new Error('Proxy failed'))
       })
 
-      const response = await request(createDownloadTestApp()).get(url)
+      const response = await request(createAuditTestApp()).get(url)
       await auditDone
 
       expect(response.statusCode).toBe(500)
@@ -1507,7 +1429,7 @@ describe('Routes', () => {
         res.status(504).send('timeout')
       })
 
-      const response = await request(createDownloadTestApp()).get(url)
+      const response = await request(createAuditTestApp()).get(url)
       await auditDone
 
       expect(response.statusCode).toBe(504)
@@ -1522,25 +1444,6 @@ describe('Routes', () => {
     const details = { hearingId: 'hearing-1', defendantId: 'defendant-1' }
 
     let auditOutcome
-
-    const createUploadTestApp = () => {
-      const testApp = express()
-
-      testApp.use((req, res, next) => {
-        req.id = 'request-123'
-        req.session = {}
-        res.locals.user = { username: 'test-user' }
-        next()
-      })
-
-      testApp.use(auditedViewRoute)
-      testApp.use((error, req, res, next) => {
-        if (res.headersSent) return next(error)
-        res.status(error.status || 500).send('error')
-      })
-
-      return testApp
-    }
 
     const expectAudit = outcome => {
       const subject = {
@@ -1585,7 +1488,7 @@ describe('Routes', () => {
         res.status(201).json({ uploaded: true })
       })
 
-      const response = await request(createUploadTestApp()).post(url)
+      const response = await request(createAuditTestApp()).post(url)
       await auditOutcome
 
       expect(response.statusCode).toBe(201)
@@ -1606,7 +1509,7 @@ describe('Routes', () => {
         res.status(500).send('upload failed')
       })
 
-      const response = await request(createUploadTestApp()).post(url)
+      const response = await request(createAuditTestApp()).post(url)
       await auditOutcome
 
       expect(response.statusCode).toBe(500)
@@ -1619,7 +1522,7 @@ describe('Routes', () => {
         next(new Error('Proxy failed'))
       })
 
-      const response = await request(createUploadTestApp()).post(url)
+      const response = await request(createAuditTestApp()).post(url)
       await auditOutcome
 
       expect(response.statusCode).toBe(500)
@@ -1641,25 +1544,6 @@ describe('Routes', () => {
       correlationId: 'request-123'
     }
 
-    const createDeleteTestApp = () => {
-      const testApp = express()
-
-      testApp.use((req, res, next) => {
-        req.id = 'request-123'
-        req.session = {}
-        res.locals.user = { username: 'test-user' }
-        next()
-      })
-
-      testApp.use(auditedViewRoute)
-      testApp.use((error, req, res, next) => {
-        if (res.headersSent) return next(error)
-        res.status(error.status || 500).send('error')
-      })
-
-      return testApp
-    }
-
     beforeEach(() => {
       mockLogAuditEvent.mockResolvedValue()
     })
@@ -1668,7 +1552,7 @@ describe('Routes', () => {
       const responseData = { deleted: true }
       caseService.files.delete.mockResolvedValueOnce({ data: responseData })
 
-      const response = await request(createDeleteTestApp()).get(url)
+      const response = await request(createAuditTestApp()).get(url)
 
       expect(response.statusCode).toBe(200)
       expect(response.body).toEqual(responseData)
@@ -1693,7 +1577,7 @@ describe('Routes', () => {
     it('records failure when the delete request fails', async () => {
       caseService.files.delete.mockRejectedValueOnce(new Error('Delete failed'))
 
-      const response = await request(createDeleteTestApp()).get(url)
+      const response = await request(createAuditTestApp()).get(url)
 
       expect(response.statusCode).toBe(500)
       expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)

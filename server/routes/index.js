@@ -302,7 +302,10 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
           res.once('finish', onFinish)
           res.once('close', onClose)
 
-          if (res.destroyed) onClose()
+          if (res.destroyed) {
+            onClose()
+            return
+          }
 
           try {
             caseFiles.getRaw(

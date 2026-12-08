@@ -4,47 +4,26 @@ const express = require('express')
 const request = require('supertest')
 const { PassThrough, Readable } = require('stream')
 
+const mockLogAuditEvent = jest.fn()
+
+jest.mock('@ministryofjustice/hmpps-audit-client', () => ({
+  AuditServiceFactory: {
+    configureFromEnv: () => ({ logAuditEvent: mockLogAuditEvent })
+  }
+}))
+
 jest.mock('../../server/services/community-service', () => ({
   getAttachment: jest.fn()
 }))
 
 const { getAttachment } = require('../../server/services/community-service')
+const { auditOperation } = require('../../server/services/audit-service')
 const createAttachmentsRouter = require('../../server/routes/attachments')
 
 describe('attachments route auditing', () => {
-  const auditEvents = []
   const action = 'DOWNLOAD_BREACH_ATTACHMENT'
   const url = '/attachments/D985513/documents/document-1/report.pdf'
-
-  const auditOperation = async (auditAction, event, operation, getFailureReason = () => undefined) => {
-    auditEvents.push({ ...event, what: `${auditAction}_ATTEMPT` })
-
-    try {
-      const result = await operation()
-      const failureReason = getFailureReason(result)
-
-      auditEvents.push({
-        ...event,
-        what: `${auditAction}_${failureReason ? 'FAILURE' : 'SUCCESS'}`,
-        details: failureReason
-          ? { ...event.details, failureReason }
-          : event.details
-      })
-
-      return result
-    } catch (error) {
-      auditEvents.push({
-        ...event,
-        what: `${auditAction}_FAILURE`,
-        details: {
-          ...event.details,
-          failureReason: error.auditFailureReason || 'Unable to complete operation'
-        }
-      })
-
-      throw error
-    }
-  }
+  const options = { logOnError: true, throwOnError: false }
 
   const createApp = () => {
     const app = express()
@@ -61,6 +40,7 @@ describe('attachments route auditing', () => {
     }))
 
     app.use((error, req, res, next) => {
+      if (res.headersSent) return next(error)
       res.status(error.status || 500).send('error')
     })
 
@@ -78,9 +58,19 @@ describe('attachments route auditing', () => {
     details: { documentId: 'document-1' }
   }
 
+  let auditOutcome
+
   beforeEach(() => {
-    auditEvents.length = 0
     getAttachment.mockReset()
+    mockLogAuditEvent.mockReset()
+
+    auditOutcome = new Promise(resolve => {
+      mockLogAuditEvent.mockImplementation(async event => {
+        if (event.what === `${action}_SUCCESS` || event.what === `${action}_FAILURE`) {
+          resolve()
+        }
+      })
+    })
   })
 
   it('audits success after the attachment is sent', async () => {
@@ -88,33 +78,36 @@ describe('attachments route auditing', () => {
     getAttachment.mockResolvedValue({ data: Readable.from([content]) })
 
     const response = await request(createApp()).get(url)
+    await auditOutcome
 
     expect(response.status).toBe(200)
     expect(response.headers['content-disposition']).toContain('report.pdf')
     expect(response.body).toEqual(content)
-    expect(auditEvents).toEqual([
-      expectedAttempt,
-      { ...expectedAttempt, what: `${action}_SUCCESS` }
-    ])
+    expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+    expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, expectedAttempt, options)
+    expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+      ...expectedAttempt,
+      what: `${action}_SUCCESS`
+    }, options)
   })
 
   it('audits failure when no attachment is returned and preserves the 404 response', async () => {
     getAttachment.mockResolvedValue(undefined)
 
     const response = await request(createApp()).get(url)
+    await auditOutcome
 
     expect(response.status).toBe(404)
-    expect(auditEvents).toEqual([
-      expectedAttempt,
-      {
-        ...expectedAttempt,
-        what: `${action}_FAILURE`,
-        details: {
-          documentId: 'document-1',
-          failureReason: 'An error occurred when attempting to load attachment'
-        }
+    expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+    expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, expectedAttempt, options)
+    expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+      ...expectedAttempt,
+      what: `${action}_FAILURE`,
+      details: {
+        documentId: 'document-1',
+        failureReason: 'An error occurred when attempting to load attachment'
       }
-    ])
+    }, options)
   })
 
   it('audits failure when the source stream closes before ending', async () => {
@@ -126,18 +119,18 @@ describe('attachments route auditing', () => {
     })
 
     const response = await request(createApp()).get(url)
+    await auditOutcome
 
     expect(response.status).toBe(500)
-    expect(auditEvents).toEqual([
-      expectedAttempt,
-      {
-        ...expectedAttempt,
-        what: `${action}_FAILURE`,
-        details: {
-          documentId: 'document-1',
-          failureReason: 'Unable to complete operation'
-        }
+    expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+    expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, expectedAttempt, options)
+    expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+      ...expectedAttempt,
+      what: `${action}_FAILURE`,
+      details: {
+        documentId: 'document-1',
+        failureReason: 'Unable to complete operation'
       }
-    ])
+    }, options)
   })
 })
