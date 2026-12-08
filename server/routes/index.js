@@ -42,11 +42,11 @@ const {
   createAddCaseCommentRequestHandler,
   deleteCaseCommentConfirmationHandler,
   createDeleteCaseCommentHandler,
-  addHearingNoteRequestHandler,
-  autoSaveHearingNoteHandler,
-  autoSaveHearingNoteEditHandler,
+  createAddHearingNoteRequestHandler,
+  createAutoSaveHearingNoteHandler,
+  createAutoSaveHearingNoteEditHandler,
   caseSearchHandler,
-  cancelHearingNoteDraftHandler,
+  createCancelHearingNoteDraftHandler,
   addHearingOutcomeHandler,
   editHearingOutcomeHandler,
   createAutoSaveCaseCommentHandler,
@@ -56,14 +56,12 @@ const {
   createCaseSummaryHandler,
   setNotificationHandler,
   setNotificationPostHandler,
-  setNotificationPreviewHandler
+  setNotificationPreviewHandler,
+  deleteHearingNoteConfirmationHandler,
+  createDeleteHearingNoteHandler
 } = require('../routes/handlers')
 const catchErrors = require('./handlers/catchAsyncErrors')
 const moment = require('moment')
-const {
-  deleteHearingNoteConfirmationHandler,
-  deleteHearingNoteHandler
-} = require('./handlers')
 const getToggleHearingOutcomeRequiredHandler = require('./handlers/getToggleHearingOutcomeRequiredHandler')
 
 const { registerManageCourtsRoutes, manageCourtsRoute } = require('./manage-courts/routes')
@@ -81,6 +79,11 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
   const cancelCaseCommentDraftHandler = createCancelCaseCommentDraftHandler(auditOperation)
   const updateCaseCommentHandler = createUpdateCaseCommentHandler(auditOperation)
   const getProbationRecordHandler = createProbationRecordHandler(auditOperation)
+  const addHearingNoteRequestHandler = createAddHearingNoteRequestHandler(auditOperation)
+  const autoSaveHearingNoteHandler = createAutoSaveHearingNoteHandler(auditOperation)
+  const autoSaveHearingNoteEditHandler = createAutoSaveHearingNoteEditHandler(auditOperation)
+  const cancelHearingNoteDraftHandler = createCancelHearingNoteDraftHandler(auditOperation)
+  const deleteHearingNoteHandler = createDeleteHearingNoteHandler(auditOperation)
   router.use(authenticationMiddleware())
   router.use(health)
   router.use(setOriginScreenUrl)

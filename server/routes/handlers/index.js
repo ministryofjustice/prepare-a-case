@@ -49,19 +49,24 @@ const deleteCaseCommentConfirmationHandler = require('./getDeleteCaseCommentConf
 const createDeleteCaseCommentHandler = auditOperation =>
   require('./getDeleteCaseCommentHandler')({ deleteCaseComment, auditOperation })
 
-const addHearingNoteRequestHandler = require('./getAddHearingNoteRequestHandler')({ addHearingNote, deleteHearingNoteDraft })
+const createAddHearingNoteRequestHandler = auditOperation =>
+  require('./getAddHearingNoteRequestHandler')({ addHearingNote, deleteHearingNoteDraft, auditOperation })
 
 const deleteHearingNoteConfirmationHandler = require('./getDeleteHearingNoteConfirmationHandler')(getCaseAndTemplateValues)
 
-const deleteHearingNoteHandler = require('./getDeleteHearingNoteHandler')({ deleteHearingNote })
+const createDeleteHearingNoteHandler = auditOperation =>
+  require('./getDeleteHearingNoteHandler')({ deleteHearingNote, auditOperation })
 
-const autoSaveHearingNoteHandler = require('./getAutoSaveHearingNoteHandler')({ saveDraftHearingNote })
+const createAutoSaveHearingNoteHandler = auditOperation =>
+  require('./getAutoSaveHearingNoteHandler')({ saveDraftHearingNote, auditOperation })
 
-const autoSaveHearingNoteEditHandler = require('./getAutoSaveHearingNoteEditsHandler')({ updateHearingNote })
+const createAutoSaveHearingNoteEditHandler = auditOperation =>
+  require('./getAutoSaveHearingNoteEditsHandler')({ updateHearingNote, auditOperation })
 
 const caseSearchHandler = require('./getCaseSearchHandler')({ searchCases }, getCaseSearchType)
 
-const cancelHearingNoteDraftHandler = require('./getCancelHearingNoteDraftHandler')({ deleteHearingNoteDraft })
+const createCancelHearingNoteDraftHandler = auditOperation =>
+  require('./getCancelHearingNoteDraftHandler')({ deleteHearingNoteDraft, auditOperation })
 
 const addHearingOutcomeHandler = require('./getAddHearingOutcomeHandler')({ addHearingOutcome })
 const editHearingOutcomeHandler = require('./getEditHearingOutcomeHandler')({ addHearingOutcome })
@@ -101,12 +106,12 @@ module.exports = {
   createAddCaseCommentRequestHandler,
   deleteCaseCommentConfirmationHandler,
   createDeleteCaseCommentHandler,
-  addHearingNoteRequestHandler,
+  createAddHearingNoteRequestHandler,
   deleteHearingNoteConfirmationHandler,
-  deleteHearingNoteHandler,
-  cancelHearingNoteDraftHandler,
-  autoSaveHearingNoteHandler,
-  autoSaveHearingNoteEditHandler,
+  createDeleteHearingNoteHandler,
+  createCancelHearingNoteDraftHandler,
+  createAutoSaveHearingNoteHandler,
+  createAutoSaveHearingNoteEditHandler,
   caseSearchHandler,
   addHearingOutcomeHandler,
   editHearingOutcomeHandler,

@@ -1,12 +1,20 @@
+const hearingNoteAuditEvent = require('./hearingNoteAuditEvent')
+
 const getCancelHearingNoteDraftHandler =
-  ({ deleteHearingNoteDraft }) =>
+  ({ deleteHearingNoteDraft, auditOperation }) =>
     async (req, res) => {
       const {
         params: { courtCode, hearingId, defendantId, targetHearingId }
       } = req
-      await deleteHearingNoteDraft(targetHearingId, defendantId)
+
+      await auditOperation(
+        'DELETE_HEARING_NOTE_DRAFT',
+        hearingNoteAuditEvent(req, res, targetHearingId),
+        () => deleteHearingNoteDraft(targetHearingId, defendantId)
+      )
+
       res.redirect(
-      `/${courtCode}/hearing/${hearingId}/defendant/${defendantId}/summary#case-progress-hearing-${targetHearingId}`
+        `/${courtCode}/hearing/${hearingId}/defendant/${defendantId}/summary#case-progress-hearing-${targetHearingId}`
       )
     }
 

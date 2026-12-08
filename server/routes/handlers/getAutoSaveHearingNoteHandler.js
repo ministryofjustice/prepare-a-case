@@ -1,26 +1,28 @@
 const logger = require('../../log')
 const trackEvent = require('../../utils/analytics')
+const hearingNoteAuditEvent = require('./hearingNoteAuditEvent')
 
 const getAutoSaveHearingNoteHandler =
-  ({ saveDraftHearingNote }) =>
+  ({ saveDraftHearingNote, auditOperation }) =>
     async (req, res) => {
       const {
         body: { note, hearingId: targetHearingId },
         params: { defendantId }
       } = req
 
-      const response = await saveDraftHearingNote(
-        targetHearingId,
-        note,
-        res.locals.user.name,
-        defendantId
+      const isFailedResponse = response => response.status < 200 || response.status > 399
+      const response = await auditOperation(
+        'EDIT_HEARING_NOTE_DRAFT',
+        hearingNoteAuditEvent(req, res, targetHearingId),
+        () => saveDraftHearingNote(targetHearingId, note, res.locals.user.name, defendantId),
+        result => isFailedResponse(result) ? 'An error occurred when attempting to save hearing note draft' : undefined
       )
 
       if (!res.locals.user.name) {
         trackEvent('PiCAutoSaveHearingNoteNoName')
       }
 
-      if (response.status < 200 || response.status > 399) {
+      if (isFailedResponse(response)) {
         logger.warn('Error while saving draft note', {
           status: response.status,
           response: response.data,
