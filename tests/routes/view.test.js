@@ -1388,4 +1388,328 @@ describe('Routes', () => {
       expectAudit('FAILURE', crnSubject, 'Unable to complete operation')
     })
   })
+
+  describe('Case document download auditing', () => {
+    const url = '/B14LO/hearing/hearing-1/defendant/defendant-1/summary/files/file-1/raw'
+    const options = { logOnError: true, throwOnError: false }
+    const details = {
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      fileId: 'file-1'
+    }
+    const attempt = {
+      who: 'test-user',
+      what: 'DOWNLOAD_CASE_DOCUMENT_ATTEMPT',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details
+    }
+
+    let auditDone
+    let resolveAudit
+
+    const createDownloadTestApp = () => {
+      const testApp = express()
+
+      testApp.use((req, res, next) => {
+        req.id = 'request-123'
+        req.session = {}
+        res.locals.user = { username: 'test-user' }
+        next()
+      })
+
+      testApp.use(auditedViewRoute)
+      testApp.use((error, req, res, next) => {
+        if (res.headersSent) return next(error)
+        res.status(error.status || 500).send('error')
+      })
+
+      return testApp
+    }
+
+    const expectAudit = (outcome, failureReason) => {
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, attempt, options)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        ...attempt,
+        what: `DOWNLOAD_CASE_DOCUMENT_${outcome}`,
+        details: failureReason ? { ...details, failureReason } : details
+      }, options)
+    }
+
+    beforeEach(() => {
+      auditDone = new Promise(resolve => {
+        resolveAudit = resolve
+      })
+
+      mockLogAuditEvent.mockImplementation(async event => {
+        if (event.what !== 'DOWNLOAD_CASE_DOCUMENT_ATTEMPT') resolveAudit()
+      })
+    })
+
+    it('records success after sending the document', async () => {
+      caseService.files.getRaw.mockImplementationOnce((req, res, next, filter) => {
+        filter({ statusCode: 200 })
+        res.set('Content-Disposition', 'attachment; filename="report.txt"')
+        res.type('text/plain').send('document contents')
+      })
+
+      const response = await request(createDownloadTestApp()).get(url)
+      await auditDone
+
+      expect(response.statusCode).toBe(200)
+      expect(response.text).toBe('document contents')
+      expect(response.headers['content-disposition']).toBe('attachment; filename="report.txt"')
+      expect(caseService.files.getRaw).toHaveBeenCalledWith(
+        expect.any(Object),
+        expect.any(Object),
+        expect.any(Function),
+        expect.any(Function),
+        'hearing-1',
+        'defendant-1',
+        'file-1'
+      )
+      expectAudit('SUCCESS')
+      expect(mockLogAuditEvent.mock.invocationCallOrder[0])
+        .toBeLessThan(caseService.files.getRaw.mock.invocationCallOrder[0])
+    })
+
+    it('records failure when the proxy returns an HTTP error', async () => {
+      caseService.files.getRaw.mockImplementationOnce((req, res, next, filter) => {
+        try {
+          filter({ statusCode: 403 })
+        } catch (error) {
+          next(error)
+        }
+      })
+
+      const response = await request(createDownloadTestApp()).get(url)
+      await auditDone
+
+      expect(response.statusCode).toBe(500)
+      expectAudit('FAILURE', 'An error occurred when attempting to download case document')
+    })
+
+    it('records failure when the proxy passes an error to the next handler', async () => {
+      caseService.files.getRaw.mockImplementationOnce((req, res, next) => {
+        next(new Error('Proxy failed'))
+      })
+
+      const response = await request(createDownloadTestApp()).get(url)
+      await auditDone
+
+      expect(response.statusCode).toBe(500)
+      expectAudit('FAILURE', 'An error occurred when attempting to download case document')
+    })
+
+    it('records failure when the proxy sends a timeout response', async () => {
+      caseService.files.getRaw.mockImplementationOnce((req, res) => {
+        res.status(504).send('timeout')
+      })
+
+      const response = await request(createDownloadTestApp()).get(url)
+      await auditDone
+
+      expect(response.statusCode).toBe(504)
+      expect(response.text).toBe('timeout')
+      expectAudit('FAILURE', 'An error occurred when attempting to download case document')
+    })
+  })
+
+  describe('Case document upload auditing', () => {
+    const url = '/B14LO/hearing/hearing-1/defendant/defendant-1/summary/files'
+    const options = { logOnError: true, throwOnError: false }
+    const details = { hearingId: 'hearing-1', defendantId: 'defendant-1' }
+
+    let auditOutcome
+
+    const createUploadTestApp = () => {
+      const testApp = express()
+
+      testApp.use((req, res, next) => {
+        req.id = 'request-123'
+        req.session = {}
+        res.locals.user = { username: 'test-user' }
+        next()
+      })
+
+      testApp.use(auditedViewRoute)
+      testApp.use((error, req, res, next) => {
+        if (res.headersSent) return next(error)
+        res.status(error.status || 500).send('error')
+      })
+
+      return testApp
+    }
+
+    const expectAudit = outcome => {
+      const subject = {
+        who: 'test-user',
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: 'request-123'
+      }
+
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, {
+        ...subject,
+        what: 'CREATE_CASE_DOCUMENT_ATTEMPT',
+        details
+      }, options)
+
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        ...subject,
+        what: `CREATE_CASE_DOCUMENT_${outcome}`,
+        details: outcome === 'FAILURE'
+          ? {
+              ...details,
+              failureReason: 'An error occurred when attempting to upload case document'
+            }
+          : details
+      }, options)
+    }
+
+    beforeEach(() => {
+      mockLogAuditEvent.mockResolvedValue()
+      auditOutcome = new Promise(resolve => {
+        mockLogAuditEvent.mockImplementation(async event => {
+          if (event.what === 'CREATE_CASE_DOCUMENT_SUCCESS' ||
+            event.what === 'CREATE_CASE_DOCUMENT_FAILURE') {
+            resolve()
+          }
+        })
+      })
+    })
+
+    it('records success when the upload returns a 2xx response', async () => {
+      caseService.files.post.mockImplementationOnce((req, res) => {
+        res.status(201).json({ uploaded: true })
+      })
+
+      const response = await request(createUploadTestApp()).post(url)
+      await auditOutcome
+
+      expect(response.statusCode).toBe(201)
+      expect(response.body).toEqual({ uploaded: true })
+      expect(caseService.files.post).toHaveBeenCalledWith(
+        expect.any(Object),
+        expect.any(Object),
+        expect.any(Function),
+        expect.any(Function),
+        'hearing-1',
+        'defendant-1'
+      )
+      expectAudit('SUCCESS')
+    })
+
+    it('records failure when the upload returns a non-2xx response', async () => {
+      caseService.files.post.mockImplementationOnce((req, res) => {
+        res.status(500).send('upload failed')
+      })
+
+      const response = await request(createUploadTestApp()).post(url)
+      await auditOutcome
+
+      expect(response.statusCode).toBe(500)
+      expect(response.text).toBe('upload failed')
+      expectAudit('FAILURE')
+    })
+
+    it('records failure when the upload proxy forwards an error', async () => {
+      caseService.files.post.mockImplementationOnce((req, res, next) => {
+        next(new Error('Proxy failed'))
+      })
+
+      const response = await request(createUploadTestApp()).post(url)
+      await auditOutcome
+
+      expect(response.statusCode).toBe(500)
+      expectAudit('FAILURE')
+    })
+  })
+
+  describe('Case document delete auditing', () => {
+    const url = '/B14LO/hearing/hearing-1/defendant/defendant-1/summary/files/file-1/delete'
+    const options = { logOnError: true, throwOnError: false }
+    const details = {
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      fileId: 'file-1'
+    }
+    const subject = {
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123'
+    }
+
+    const createDeleteTestApp = () => {
+      const testApp = express()
+
+      testApp.use((req, res, next) => {
+        req.id = 'request-123'
+        req.session = {}
+        res.locals.user = { username: 'test-user' }
+        next()
+      })
+
+      testApp.use(auditedViewRoute)
+      testApp.use((error, req, res, next) => {
+        if (res.headersSent) return next(error)
+        res.status(error.status || 500).send('error')
+      })
+
+      return testApp
+    }
+
+    beforeEach(() => {
+      mockLogAuditEvent.mockResolvedValue()
+    })
+
+    it('records success when the document is deleted', async () => {
+      const responseData = { deleted: true }
+      caseService.files.delete.mockResolvedValueOnce({ data: responseData })
+
+      const response = await request(createDeleteTestApp()).get(url)
+
+      expect(response.statusCode).toBe(200)
+      expect(response.body).toEqual(responseData)
+      expect(caseService.files.delete).toHaveBeenCalledWith(
+        'hearing-1',
+        'defendant-1',
+        'file-1'
+      )
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, {
+        ...subject,
+        what: 'DELETE_CASE_DOCUMENT_ATTEMPT',
+        details
+      }, options)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        ...subject,
+        what: 'DELETE_CASE_DOCUMENT_SUCCESS',
+        details
+      }, options)
+    })
+
+    it('records failure when the delete request fails', async () => {
+      caseService.files.delete.mockRejectedValueOnce(new Error('Delete failed'))
+
+      const response = await request(createDeleteTestApp()).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, {
+        ...subject,
+        what: 'DELETE_CASE_DOCUMENT_ATTEMPT',
+        details
+      }, options)
+      expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {
+        ...subject,
+        what: 'DELETE_CASE_DOCUMENT_FAILURE',
+        details: {
+          ...details,
+          failureReason: 'Unable to complete operation'
+        }
+      }, options)
+    })
+  })
 })

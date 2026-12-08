@@ -236,10 +236,24 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/summary/files/:fileId/delete',
     defaults,
     catchErrors(async (req, res) => {
-      const {
-        params: { hearingId, defendantId, fileId }
-      } = req
-      const { data } = await caseFiles.delete(hearingId, defendantId, fileId)
+      const { hearingId, defendantId, fileId } = req.params
+
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, fileId }
+      }
+
+      const data = await auditOperation(
+        'DELETE_CASE_DOCUMENT',
+        auditEvent,
+        async () => {
+          const { data } = await caseFiles.delete(hearingId, defendantId, fileId)
+          return data
+        }
+      )
+
       res.json(data)
     })
   )
@@ -247,39 +261,132 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
   router.get(
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/summary/files/:fileId/raw',
     (req, res, next) => {
-      const {
-        params: { hearingId, defendantId, fileId }
-      } = req
-      caseFiles.getRaw(
-        req,
-        res,
-        next,
-        proxyRes => {
-          if (proxyRes.statusCode >= 400) {
-            throw new Error(
-              `${proxyRes.statusCode} - unable to download file.`
-            )
+      const { hearingId, defendantId, fileId } = req.params
+
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, fileId }
+      }
+
+      auditOperation(
+        'DOWNLOAD_CASE_DOCUMENT',
+        auditEvent,
+        () => new Promise((resolve, reject) => {
+          let settled = false
+
+          const cleanup = () => {
+            res.removeListener('finish', onFinish)
+            res.removeListener('close', onClose)
           }
-        },
-        hearingId,
-        defendantId,
-        fileId
-      )
+
+          const settle = failureReason => {
+            if (settled) return
+            settled = true
+            cleanup()
+            resolve({ failureReason })
+          }
+
+          const errorMessage = 'An error occurred when attempting to download case document'
+          const onFinish = () => {
+            settle(res.statusCode >= 200 && res.statusCode < 300
+              ? undefined
+              : errorMessage)
+          }
+
+          const onClose = () => {
+            settle('Case document response closed before completion')
+          }
+
+          res.once('finish', onFinish)
+          res.once('close', onClose)
+
+          if (res.destroyed) onClose()
+
+          try {
+            caseFiles.getRaw(
+              req,
+              res,
+              error => {
+                settle(errorMessage)
+                next(error)
+              },
+              proxyRes => {
+                if (proxyRes.statusCode >= 400) {
+                  throw new Error(
+                    `${proxyRes.statusCode} - ${errorMessage}.`
+                  )
+                }
+              },
+              hearingId,
+              defendantId,
+              fileId
+            )
+          } catch (error) {
+            cleanup()
+            reject(error)
+          }
+        }),
+        result => result.failureReason
+      ).catch(next)
     }
   )
 
   router.post(
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/summary/files',
     (req, res, next) => {
-      const {
-        params: { hearingId, defendantId }
-      } = req
+      const { hearingId, defendantId } = req.params
+
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId }
+      }
+
       const formatter = data => {
-        // date formatter
         data.datetime = moment(data.datetime).format('D MMMM YYYY')
         return data
       }
-      caseFiles.post(req, res, next, formatter, hearingId, defendantId)
+
+      auditOperation(
+        'CREATE_CASE_DOCUMENT',
+        auditEvent,
+        () => new Promise(resolve => {
+          let settled = false
+
+          const cleanup = () => {
+            res.removeListener('finish', onFinish)
+            res.removeListener('close', onClose)
+          }
+
+          const settle = failureReason => {
+            if (settled) return
+            settled = true
+            cleanup()
+            resolve({ failureReason })
+          }
+
+          const onFinish = () => {
+            settle(res.statusCode >= 200 && res.statusCode < 300
+              ? undefined
+              : 'An error occurred when attempting to upload case document')
+          }
+
+          const onClose = () => {
+            if (!res.writableFinished) {
+              settle('Upload response closed before completion')
+            }
+          }
+
+          res.once('finish', onFinish)
+          res.once('close', onClose)
+
+          caseFiles.post(req, res, next, formatter, hearingId, defendantId)
+        }),
+        result => result.failureReason
+      ).catch(next)
     }
   )
 
