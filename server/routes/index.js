@@ -39,9 +39,9 @@ const {
   getCancelMatchRouteHandler,
   postDefendantMatchRouteHandler,
   outcomesRouter,
-  addCaseCommentRequestHandler,
+  createAddCaseCommentRequestHandler,
   deleteCaseCommentConfirmationHandler,
-  deleteCaseCommentHandler,
+  createDeleteCaseCommentHandler,
   addHearingNoteRequestHandler,
   autoSaveHearingNoteHandler,
   autoSaveHearingNoteEditHandler,
@@ -49,9 +49,9 @@ const {
   cancelHearingNoteDraftHandler,
   addHearingOutcomeHandler,
   editHearingOutcomeHandler,
-  autoSaveCaseCommentHandler,
-  cancelCaseCommentDraftHandler,
-  updateCaseCommentHandler,
+  createAutoSaveCaseCommentHandler,
+  createCancelCaseCommentDraftHandler,
+  createUpdateCaseCommentHandler,
   pagedCaseListRouteHandler,
   createCaseSummaryHandler,
   setNotificationHandler,
@@ -75,6 +75,11 @@ const { formatName } = require('../utils/nunjucksFilters')
 module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
   const router = express.Router()
   const caseSummaryHandler = createCaseSummaryHandler(auditOperation)
+  const addCaseCommentRequestHandler = createAddCaseCommentRequestHandler(auditOperation)
+  const deleteCaseCommentHandler = createDeleteCaseCommentHandler(auditOperation)
+  const autoSaveCaseCommentHandler = createAutoSaveCaseCommentHandler(auditOperation)
+  const cancelCaseCommentDraftHandler = createCancelCaseCommentDraftHandler(auditOperation)
+  const updateCaseCommentHandler = createUpdateCaseCommentHandler(auditOperation)
   const getProbationRecordHandler = createProbationRecordHandler(auditOperation)
   router.use(authenticationMiddleware())
   router.use(health)
@@ -385,6 +390,11 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
 
           res.once('finish', onFinish)
           res.once('close', onClose)
+
+          if (res.destroyed) {
+            onClose()
+            return
+          }
 
           caseFiles.post(req, res, next, formatter, hearingId, defendantId)
         }),

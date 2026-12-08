@@ -41,11 +41,13 @@ const postDefendantMatchRouteHandler = require('./matchRecords/defendantMatchRou
 
 const outcomesRouter = require('./outcomes')
 
-const addCaseCommentRequestHandler = require('./getAddCommentRequestHandler')({ addCaseComment, deleteCaseCommentDraft })
+const createAddCaseCommentRequestHandler = auditOperation =>
+  require('./getAddCommentRequestHandler')({ addCaseComment, deleteCaseCommentDraft, auditOperation })
 
 const deleteCaseCommentConfirmationHandler = require('./getDeleteCaseCommentConfirmationHandler')(getCaseAndTemplateValues)
 
-const deleteCaseCommentHandler = require('./getDeleteCaseCommentHandler')({ deleteCaseComment })
+const createDeleteCaseCommentHandler = auditOperation =>
+  require('./getDeleteCaseCommentHandler')({ deleteCaseComment, auditOperation })
 
 const addHearingNoteRequestHandler = require('./getAddHearingNoteRequestHandler')({ addHearingNote, deleteHearingNoteDraft })
 
@@ -64,11 +66,14 @@ const cancelHearingNoteDraftHandler = require('./getCancelHearingNoteDraftHandle
 const addHearingOutcomeHandler = require('./getAddHearingOutcomeHandler')({ addHearingOutcome })
 const editHearingOutcomeHandler = require('./getEditHearingOutcomeHandler')({ addHearingOutcome })
 
-const autoSaveCaseCommentHandler = require('./getAutoSaveCaseCommentHandler')({ saveDraftCaseComment })
+const createAutoSaveCaseCommentHandler = auditOperation =>
+  require('./getAutoSaveCaseCommentHandler')({ saveDraftCaseComment, auditOperation })
 
-const cancelCaseCommentDraftHandler = require('./getCancelCaseCommentDraftHandler')({ deleteCaseCommentDraft })
+const createCancelCaseCommentDraftHandler = auditOperation =>
+  require('./getCancelCaseCommentDraftHandler')({ deleteCaseCommentDraft, auditOperation })
 
-const updateCaseCommentHandler = require('./getUpdateCommentRequestHandler')({ updateCaseComment })
+const createUpdateCaseCommentHandler = auditOperation =>
+  require('./getUpdateCommentRequestHandler')({ updateCaseComment, auditOperation })
 
 const pagedCaseListRouteHandler = require('./getPagedCaseListRouteHandler')({ getPagedCaseList }, { getPreferences, updatePreferences, getFilters, setFilters })
 
@@ -93,9 +98,9 @@ module.exports = {
   getCancelMatchRouteHandler,
   postDefendantMatchRouteHandler,
   outcomesRouter,
-  addCaseCommentRequestHandler,
+  createAddCaseCommentRequestHandler,
   deleteCaseCommentConfirmationHandler,
-  deleteCaseCommentHandler,
+  createDeleteCaseCommentHandler,
   addHearingNoteRequestHandler,
   deleteHearingNoteConfirmationHandler,
   deleteHearingNoteHandler,
@@ -105,9 +110,9 @@ module.exports = {
   caseSearchHandler,
   addHearingOutcomeHandler,
   editHearingOutcomeHandler,
-  autoSaveCaseCommentHandler,
-  cancelCaseCommentDraftHandler,
-  updateCaseCommentHandler,
+  createAutoSaveCaseCommentHandler,
+  createCancelCaseCommentDraftHandler,
+  createUpdateCaseCommentHandler,
   pagedCaseListRouteHandler,
   createCaseSummaryHandler,
   setNotificationHandler,

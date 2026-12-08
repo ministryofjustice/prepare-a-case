@@ -1,12 +1,22 @@
 const logger = require('../../log')
 const trackEvent = require('../../utils/analytics')
+const commentAuditEvent = require('./commentAuditEvent')
 
-const getAutoSaveCaseCommentHandler = ({ saveDraftCaseComment }) => async (req, res) => {
+const getAutoSaveCaseCommentHandler = ({ saveDraftCaseComment, auditOperation }) => async (req, res) => {
   const { body: { caseId, comment }, params: { defendantId } } = req
+  const isFailedResponse = response => response.status < 200 || response.status > 399
 
   if (comment) {
-    const response = await saveDraftCaseComment(caseId, defendantId, comment, res.locals.user.name)
-    if (response.status < 200 || response.status > 399) {
+    const response = await auditOperation(
+      'EDIT_CASE_COMMENT_DRAFT',
+      commentAuditEvent(req, res, caseId),
+      () => saveDraftCaseComment(caseId, defendantId, comment, res.locals.user.name),
+      result => isFailedResponse(result)
+        ? 'An error occurred when attempting to save comment draft'
+        : undefined
+    )
+
+    if (isFailedResponse(response)) {
       logger.warn('Error while saving comment draft', { status: response.status, response: response.data, caseId })
     }
     if (!res.locals.user.name) {

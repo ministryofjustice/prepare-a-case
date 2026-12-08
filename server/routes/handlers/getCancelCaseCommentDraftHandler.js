@@ -1,6 +1,13 @@
-const getCancelCaseCommentDraftHandler = ({ deleteCaseCommentDraft }) => async (req, res) => {
+const commentAuditEvent = require('./commentAuditEvent')
+
+const getCancelCaseCommentDraftHandler = ({ deleteCaseCommentDraft, auditOperation }) => async (req, res) => {
   const { params: { courtCode, hearingId, defendantId, caseId } } = req
-  await deleteCaseCommentDraft(caseId, defendantId)
+
+  await auditOperation(
+    'DELETE_CASE_COMMENT_DRAFT',
+    commentAuditEvent(req, res, caseId),
+    () => deleteCaseCommentDraft(caseId, defendantId)
+  )
 
   res.redirect(`/${courtCode}/hearing/${hearingId}/defendant/${defendantId}/summary#caseComments`)
 }
