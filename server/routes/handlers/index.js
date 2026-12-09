@@ -68,8 +68,11 @@ const caseSearchHandler = require('./getCaseSearchHandler')({ searchCases }, get
 const createCancelHearingNoteDraftHandler = auditOperation =>
   require('./getCancelHearingNoteDraftHandler')({ deleteHearingNoteDraft, auditOperation })
 
-const addHearingOutcomeHandler = require('./getAddHearingOutcomeHandler')({ addHearingOutcome })
-const editHearingOutcomeHandler = require('./getEditHearingOutcomeHandler')({ addHearingOutcome })
+const createAddHearingOutcomeHandler = auditOperation =>
+  require('./getAddHearingOutcomeHandler')({ addHearingOutcome, auditOperation })
+
+const createEditHearingOutcomeHandler = auditOperation =>
+  require('./getEditHearingOutcomeHandler')({ addHearingOutcome, auditOperation })
 
 const createAutoSaveCaseCommentHandler = auditOperation =>
   require('./getAutoSaveCaseCommentHandler')({ saveDraftCaseComment, auditOperation })
@@ -113,8 +116,8 @@ module.exports = {
   createAutoSaveHearingNoteHandler,
   createAutoSaveHearingNoteEditHandler,
   caseSearchHandler,
-  addHearingOutcomeHandler,
-  editHearingOutcomeHandler,
+  createAddHearingOutcomeHandler,
+  createEditHearingOutcomeHandler,
   createAutoSaveCaseCommentHandler,
   createCancelCaseCommentDraftHandler,
   createUpdateCaseCommentHandler,

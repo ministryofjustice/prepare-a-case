@@ -509,10 +509,10 @@ const createCaseService = apiUrl => {
         throw e
       }
     },
-    addHearingOutcome: async (courtCode, hearingId, defendantId, hearingOutcomeType) => {
-      await update(`${apiUrl}/courts/${courtCode}/hearing/${hearingId}/defendant/${defendantId}/outcome`, {
+    addHearingOutcome: async (courtCode, hearingId, defendantId, hearingOutcomeType, saveOutcome = operation => operation()) => {
+      await saveOutcome(() => update(`${apiUrl}/courts/${courtCode}/hearing/${hearingId}/defendant/${defendantId}/outcome`, {
         hearingOutcomeType
-      })
+      }))
       await retryWithExponentialBackoff(async () => {
         await update(
           `${apiUrl}/hearing/${hearingId}/defendant/${defendantId}`,

@@ -11,6 +11,7 @@ const getAutoSaveHearingNoteHandler =
       } = req
 
       const isFailedResponse = response => response.status < 200 || response.status > 399
+      // We don't currently know if a draft is being created or edited, so it will be recorded as EDIT
       const response = await auditOperation(
         'EDIT_HEARING_NOTE_DRAFT',
         hearingNoteAuditEvent(req, res, targetHearingId),

@@ -7,6 +7,7 @@ const getAutoSaveCaseCommentHandler = ({ saveDraftCaseComment, auditOperation })
   const isFailedResponse = response => response.status < 200 || response.status > 399
 
   if (comment) {
+    // We don't currently know if a draft is being created or edited, so it will be recorded as EDIT
     const response = await auditOperation(
       'EDIT_CASE_COMMENT_DRAFT',
       commentAuditEvent(req, res, caseId),
