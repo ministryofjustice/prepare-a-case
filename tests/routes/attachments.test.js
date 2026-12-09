@@ -122,6 +122,9 @@ describe('attachments route auditing', () => {
     await auditOutcome
 
     expect(response.status).toBe(500)
+    expect(response.headers['content-disposition']).toBeUndefined()
+    expect(response.headers['content-type']).not.toContain('application/pdf')
+    expect(response.text).toBe('error')
     expect(mockLogAuditEvent).toHaveBeenCalledTimes(2)
     expect(mockLogAuditEvent).toHaveBeenNthCalledWith(1, expectedAttempt, options)
     expect(mockLogAuditEvent).toHaveBeenNthCalledWith(2, {

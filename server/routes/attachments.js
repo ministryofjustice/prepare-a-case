@@ -93,6 +93,8 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         logger.error(error, 'An error occurred when attempting to download attachment')
         if (!res.destroyed) res.destroy()
       } else {
+        res.removeHeader('Content-Disposition')
+        res.removeHeader('Content-Type')
         next(error)
       }
     }
