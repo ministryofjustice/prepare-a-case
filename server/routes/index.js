@@ -34,36 +34,34 @@ const { health } = require('./middleware/healthcheck')
 const { defaults } = require('./middleware/defaults')
 const {
   getCaseAndTemplateValues,
-  getProbationRecordHandler,
+  createProbationRecordHandler,
   getMatchingRecordHandler,
   getCancelMatchRouteHandler,
   postDefendantMatchRouteHandler,
   outcomesRouter,
-  addCaseCommentRequestHandler,
+  createAddCaseCommentRequestHandler,
   deleteCaseCommentConfirmationHandler,
-  deleteCaseCommentHandler,
-  addHearingNoteRequestHandler,
-  autoSaveHearingNoteHandler,
-  autoSaveHearingNoteEditHandler,
+  createDeleteCaseCommentHandler,
+  createAddHearingNoteRequestHandler,
+  createAutoSaveHearingNoteHandler,
+  createAutoSaveHearingNoteEditHandler,
   caseSearchHandler,
-  cancelHearingNoteDraftHandler,
-  addHearingOutcomeHandler,
-  editHearingOutcomeHandler,
-  autoSaveCaseCommentHandler,
-  cancelCaseCommentDraftHandler,
-  updateCaseCommentHandler,
+  createCancelHearingNoteDraftHandler,
+  createAddHearingOutcomeHandler,
+  createEditHearingOutcomeHandler,
+  createAutoSaveCaseCommentHandler,
+  createCancelCaseCommentDraftHandler,
+  createUpdateCaseCommentHandler,
   pagedCaseListRouteHandler,
   createCaseSummaryHandler,
   setNotificationHandler,
   setNotificationPostHandler,
-  setNotificationPreviewHandler
+  setNotificationPreviewHandler,
+  deleteHearingNoteConfirmationHandler,
+  createDeleteHearingNoteHandler
 } = require('../routes/handlers')
 const catchErrors = require('./handlers/catchAsyncErrors')
 const moment = require('moment')
-const {
-  deleteHearingNoteConfirmationHandler,
-  deleteHearingNoteHandler
-} = require('./handlers')
 const getToggleHearingOutcomeRequiredHandler = require('./handlers/getToggleHearingOutcomeRequiredHandler')
 
 const { registerManageCourtsRoutes, manageCourtsRoute } = require('./manage-courts/routes')
@@ -75,6 +73,19 @@ const { formatName } = require('../utils/nunjucksFilters')
 module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
   const router = express.Router()
   const caseSummaryHandler = createCaseSummaryHandler(auditOperation)
+  const addCaseCommentRequestHandler = createAddCaseCommentRequestHandler(auditOperation)
+  const deleteCaseCommentHandler = createDeleteCaseCommentHandler(auditOperation)
+  const autoSaveCaseCommentHandler = createAutoSaveCaseCommentHandler(auditOperation)
+  const cancelCaseCommentDraftHandler = createCancelCaseCommentDraftHandler(auditOperation)
+  const updateCaseCommentHandler = createUpdateCaseCommentHandler(auditOperation)
+  const getProbationRecordHandler = createProbationRecordHandler(auditOperation)
+  const addHearingNoteRequestHandler = createAddHearingNoteRequestHandler(auditOperation)
+  const autoSaveHearingNoteHandler = createAutoSaveHearingNoteHandler(auditOperation)
+  const autoSaveHearingNoteEditHandler = createAutoSaveHearingNoteEditHandler(auditOperation)
+  const cancelHearingNoteDraftHandler = createCancelHearingNoteDraftHandler(auditOperation)
+  const addHearingOutcomeHandler = createAddHearingOutcomeHandler(auditOperation)
+  const editHearingOutcomeHandler = createEditHearingOutcomeHandler(auditOperation)
+  const deleteHearingNoteHandler = createDeleteHearingNoteHandler(auditOperation)
   router.use(authenticationMiddleware())
   router.use(health)
   router.use(setOriginScreenUrl)
@@ -235,10 +246,24 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/summary/files/:fileId/delete',
     defaults,
     catchErrors(async (req, res) => {
-      const {
-        params: { hearingId, defendantId, fileId }
-      } = req
-      const { data } = await caseFiles.delete(hearingId, defendantId, fileId)
+      const { hearingId, defendantId, fileId } = req.params
+
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, fileId }
+      }
+
+      const data = await auditOperation(
+        'DELETE_CASE_DOCUMENT',
+        auditEvent,
+        async () => {
+          const { data } = await caseFiles.delete(hearingId, defendantId, fileId)
+          return data
+        }
+      )
+
       res.json(data)
     })
   )
@@ -246,39 +271,140 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
   router.get(
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/summary/files/:fileId/raw',
     (req, res, next) => {
-      const {
-        params: { hearingId, defendantId, fileId }
-      } = req
-      caseFiles.getRaw(
-        req,
-        res,
-        next,
-        proxyRes => {
-          if (proxyRes.statusCode >= 400) {
-            throw new Error(
-              `${proxyRes.statusCode} - unable to download file.`
-            )
+      const { hearingId, defendantId, fileId } = req.params
+
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, fileId }
+      }
+
+      auditOperation(
+        'DOWNLOAD_CASE_DOCUMENT',
+        auditEvent,
+        () => new Promise((resolve, reject) => {
+          let settled = false
+
+          const cleanup = () => {
+            res.removeListener('finish', onFinish)
+            res.removeListener('close', onClose)
           }
-        },
-        hearingId,
-        defendantId,
-        fileId
-      )
+
+          const settle = failureReason => {
+            if (settled) return
+            settled = true
+            cleanup()
+            resolve({ failureReason })
+          }
+
+          const errorMessage = 'An error occurred when attempting to download case document'
+          const onFinish = () => {
+            settle(res.statusCode >= 200 && res.statusCode < 300
+              ? undefined
+              : errorMessage)
+          }
+
+          const onClose = () => {
+            settle('Case document response closed before completion')
+          }
+
+          res.once('finish', onFinish)
+          res.once('close', onClose)
+
+          if (res.destroyed) {
+            onClose()
+            return
+          }
+
+          try {
+            caseFiles.getRaw(
+              req,
+              res,
+              error => {
+                settle(errorMessage)
+                next(error)
+              },
+              proxyRes => {
+                if (proxyRes.statusCode >= 400) {
+                  throw new Error(
+                    `${proxyRes.statusCode} - ${errorMessage}.`
+                  )
+                }
+              },
+              hearingId,
+              defendantId,
+              fileId
+            )
+          } catch (error) {
+            cleanup()
+            reject(error)
+          }
+        }),
+        result => result.failureReason
+      ).catch(next)
     }
   )
 
   router.post(
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/summary/files',
     (req, res, next) => {
-      const {
-        params: { hearingId, defendantId }
-      } = req
+      const { hearingId, defendantId } = req.params
+
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId }
+      }
+
       const formatter = data => {
-        // date formatter
         data.datetime = moment(data.datetime).format('D MMMM YYYY')
         return data
       }
-      caseFiles.post(req, res, next, formatter, hearingId, defendantId)
+
+      auditOperation(
+        'CREATE_CASE_DOCUMENT',
+        auditEvent,
+        () => new Promise(resolve => {
+          let settled = false
+
+          const cleanup = () => {
+            res.removeListener('finish', onFinish)
+            res.removeListener('close', onClose)
+          }
+
+          const settle = failureReason => {
+            if (settled) return
+            settled = true
+            cleanup()
+            resolve({ failureReason })
+          }
+
+          const onFinish = () => {
+            settle(res.statusCode >= 200 && res.statusCode < 300
+              ? undefined
+              : 'An error occurred when attempting to upload case document')
+          }
+
+          const onClose = () => {
+            if (!res.writableFinished) {
+              settle('Upload response closed before completion')
+            }
+          }
+
+          res.once('finish', onFinish)
+          res.once('close', onClose)
+
+          if (res.destroyed) {
+            onClose()
+            return
+          }
+
+          caseFiles.post(req, res, next, formatter, hearingId, defendantId)
+        }),
+        result => result.failureReason
+      ).catch(next)
     }
   )
 
@@ -492,73 +618,129 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/record/:convictionId?',
     defaults,
     catchErrors(async (req, res) => {
-      const {
-        params: { convictionId }
-      } = req
-      const templateValues = await getCaseAndTemplateValues(req)
+      const { hearingId, defendantId, convictionId } = req.params
 
-      const {
-        data: { crn }
-      } = templateValues
-      let communityResponse = await getConviction(crn, convictionId)
-
-      if (communityResponse) {
-        const { active } = communityResponse
-        if (active) {
-          const sentenceDetails = await getSentenceDetails(crn, convictionId)
-          const custodyDetails = await getCustodyDetails(crn, convictionId)
-          communityResponse = {
-            ...communityResponse,
-            sentenceDetails,
-            custodyDetails
-          }
-        }
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, convictionId }
       }
 
-      templateValues.data.communityData = communityResponse || {}
+      const html = await auditOperation(
+        'VIEW_RECORD',
+        auditEvent,
+        async () => {
+          const templateValues = await getCaseAndTemplateValues(req)
 
-      const orderTitle = getOrderTitle(communityResponse)
-      const formattedName = formatName(templateValues.data.defendantName)
-      templateValues.title = formattedName + ' - ' + orderTitle
-      templateValues.heading = orderTitle
+          const {
+            data: { crn }
+          } = templateValues
 
-      res.render('case-summary/case-summary-record-order', templateValues)
+          if (crn) {
+            auditEvent.subjectType = 'CRN'
+            auditEvent.subjectId = crn
+          }
+
+          let communityResponse = await getConviction(crn, convictionId)
+
+          if (communityResponse) {
+            const { active } = communityResponse
+            if (active) {
+              const sentenceDetails = await getSentenceDetails(crn, convictionId)
+              const custodyDetails = await getCustodyDetails(crn, convictionId)
+              communityResponse = {
+                ...communityResponse,
+                sentenceDetails,
+                custodyDetails
+              }
+            }
+          }
+
+          templateValues.data.communityData = communityResponse || {}
+
+          const orderTitle = getOrderTitle(communityResponse)
+          const formattedName = formatName(templateValues.data.defendantName)
+          templateValues.title = formattedName + ' - ' + orderTitle
+          templateValues.heading = orderTitle
+
+          return await new Promise((resolve, reject) => {
+            res.render('case-summary/case-summary-record-order', templateValues, (error, html) => {
+              if (error) return reject(error)
+              resolve(html)
+            })
+          })
+        }
+      )
+
+      res.send(html)
     })
   )
-
   router.get(
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/record/:convictionId/breach/:breachId',
     defaults,
     catchErrors(async (req, res) => {
-      const templateValues = await getCaseAndTemplateValues(req)
-      const formattedName = formatName(templateValues.data.defendantName)
-      const heading = 'Breach details'
-      templateValues.heading = heading
-      templateValues.title = formattedName + ' - ' + heading
+      const { hearingId, defendantId, convictionId, breachId } = req.params
 
-      const {
-        params: { convictionId, breachId }
-      } = req
-      const {
-        data: { crn }
-      } = templateValues
-      const communityResponse = await getProbationRecord(crn)
-
-      const breachData = communityResponse.convictions
-        .find(
-          conviction =>
-            conviction.convictionId.toString() === convictionId.toString()
-        )
-        .breaches.find(
-          breach => breach.breachId.toString() === breachId.toString()
-        )
-
-      const breachDetails = await getBreachDetails(crn, convictionId, breachId)
-      templateValues.data.communityData = {
-        ...breachData,
-        ...breachDetails
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, convictionId, breachId }
       }
-      res.render('case-summary/case-summary-record-order-breach', templateValues)
+
+      const html = await auditOperation(
+        'VIEW_BREACH_DETAILS',
+        auditEvent,
+        async () => {
+          const templateValues = await getCaseAndTemplateValues(req)
+
+          if (templateValues.isError) {
+            const errorMessage = 'An error occurred when attempting to load Breach details'
+            const error = new Error(errorMessage)
+            error.auditFailureReason = errorMessage
+            throw error
+          }
+
+          const formattedName = formatName(templateValues.data.defendantName)
+          const heading = 'Breach details'
+          templateValues.heading = heading
+          templateValues.title = formattedName + ' - ' + heading
+
+          const { crn } = templateValues.data
+
+          if (crn) {
+            auditEvent.subjectType = 'CRN'
+            auditEvent.subjectId = crn
+          }
+
+          const communityResponse = await getProbationRecord(crn)
+
+          const breachData = communityResponse.convictions
+            .find(
+              conviction =>
+                conviction.convictionId.toString() === convictionId.toString()
+            )
+            .breaches.find(
+              breach => breach.breachId.toString() === breachId.toString()
+            )
+
+          const breachDetails = await getBreachDetails(crn, convictionId, breachId)
+          templateValues.data.communityData = {
+            ...breachData,
+            ...breachDetails
+          }
+
+          return await new Promise((resolve, reject) => {
+            res.render('case-summary/case-summary-record-order-breach', templateValues, (error, html) => {
+              if (error) return reject(error)
+              resolve(html)
+            })
+          })
+        }
+      )
+
+      res.send(html)
     })
   )
 
@@ -579,19 +761,61 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/record/:convictionId/licence-details',
     defaults,
     catchErrors(async (req, res) => {
-      const templateValues = await getCaseAndTemplateValues(req)
-      const formattedName = formatName(templateValues.data.defendantName)
-      const heading = 'Licence conditions details'
-      templateValues.heading = heading
-      templateValues.title = formattedName + ' - ' + heading
+      const { hearingId, defendantId, convictionId } = req.params
 
-      const {
-        data: { crn }
-      } = templateValues
-      const communityResponse = await getProbationRecord(crn)
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, convictionId }
+      }
 
-      templateValues.data.communityData = communityResponse || {}
-      res.render('case-summary/case-summary-record-order-licence', templateValues)
+      const result = await auditOperation(
+        'VIEW_LICENCE_CONDITION_DETAILS',
+        auditEvent,
+        async () => {
+          const templateValues = await getCaseAndTemplateValues(req)
+          const errorMessage = 'An error occurred when attempting to load Licence conditions details'
+
+          if (templateValues.isError) {
+            const error = new Error(errorMessage)
+            error.auditFailureReason = errorMessage
+            throw error
+          }
+
+          const formattedName = formatName(templateValues.data.defendantName)
+          const heading = 'Licence conditions details'
+          templateValues.heading = heading
+          templateValues.title = formattedName + ' - ' + heading
+
+          const { crn } = templateValues.data
+
+          if (crn) {
+            auditEvent.subjectType = 'CRN'
+            auditEvent.subjectId = crn
+          }
+
+          const communityResponse = await getProbationRecord(crn)
+          templateValues.data.communityData = communityResponse || {}
+
+          const html = await new Promise((resolve, reject) => {
+            res.render('case-summary/case-summary-record-order-licence', templateValues, (error, html) => {
+              if (error) return reject(error)
+              resolve(html)
+            })
+          })
+
+          return {
+            html,
+            failureReason: communityResponse?.status >= 400
+              ? errorMessage
+              : undefined
+          }
+        },
+        result => result.failureReason
+      )
+
+      res.send(result.html)
     })
   )
 
@@ -599,21 +823,60 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     '/:courtCode/hearing/:hearingId/defendant/:defendantId/risk',
     defaults,
     catchErrors(async (req, res) => {
-      const templateValues = await getCaseAndTemplateValues(req)
-      const formattedName = formatName(templateValues.data.defendantName)
-      templateValues.title = formattedName + ' - ' + 'Risk register'
+      const { hearingId, defendantId } = req.params
 
-      const {
-        data: { crn }
-      } = templateValues
-
-      templateValues.data.riskData = await getRiskDetails(crn)
-
-      templateValues.params = {
-        ...templateValues.params
+      const auditEvent = {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId }
       }
 
-      res.render('case-summary/case-summary-risk', templateValues)
+      const result = await auditOperation(
+        'VIEW_RISK_REGISTER',
+        auditEvent,
+        async () => {
+          const templateValues = await getCaseAndTemplateValues(req)
+          const formattedName = formatName(templateValues.data.defendantName)
+          templateValues.title = formattedName + ' - Risk register'
+
+          const { crn } = templateValues.data
+
+          if (crn) {
+            auditEvent.subjectType = 'CRN'
+            auditEvent.subjectId = crn
+          }
+
+          let riskLookupStatus
+          const riskData = await getRiskDetails(crn, status => {
+            riskLookupStatus = status
+          })
+          templateValues.data.riskData = riskData
+
+          templateValues.params = {
+            ...templateValues.params
+          }
+
+          const html = await new Promise((resolve, reject) => {
+            res.render('case-summary/case-summary-risk', templateValues, (error, html) => {
+              if (error) return reject(error)
+              resolve(html)
+            })
+          })
+
+          return {
+            html,
+            failureReason: riskLookupStatus === 403 || riskData?.status === 403
+              ? 'Access to risk register restricted'
+              : riskLookupStatus >= 400
+                ? 'Unable to load risk register'
+                : undefined
+          }
+        },
+        result => result.failureReason
+      )
+
+      res.send(result.html)
     })
   )
 

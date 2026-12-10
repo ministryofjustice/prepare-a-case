@@ -9,7 +9,8 @@ const {
   getProbationRecord,
   getProbationStatusDetails,
   getBreachDetails,
-  getConviction
+  getConviction,
+  getRiskDetails
 } = require('../../server/services/community-service')
 
 const apiUrl = config.apis.courtCaseService.url
@@ -161,5 +162,31 @@ describe('Community service', () => {
     expect(async () => {
       await getProbationRecord('D123456')
     }).not.toThrow()
+  })
+
+  it('returns risk data without reporting an HTTP error', async () => {
+    const riskData = []
+    const onHttpError = jest.fn()
+
+    moxios.stubRequest(`${apiUrl}/offender/D123456/registrations`, {
+      status: 200,
+      response: riskData
+    })
+
+    expect(await getRiskDetails('D123456', onHttpError)).toEqual(riskData)
+    expect(onHttpError).not.toHaveBeenCalled()
+  })
+
+  it.each([403, 500])('reports HTTP %i and preserves the response body', async status => {
+    const errorBody = { userMessage: 'Unable to load' }
+    const onHttpError = jest.fn()
+
+    moxios.stubRequest(`${apiUrl}/offender/D123456/registrations`, {
+      status,
+      response: errorBody
+    })
+
+    expect(await getRiskDetails('D123456', onHttpError)).toEqual(errorBody)
+    expect(onHttpError).toHaveBeenCalledWith(status)
   })
 })

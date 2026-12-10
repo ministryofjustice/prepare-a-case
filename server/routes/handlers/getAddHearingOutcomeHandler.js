@@ -1,9 +1,15 @@
 const trackEvent = require('../../utils/analytics')
+const hearingOutcomeAuditEvent = require('./hearingOutcomeAuditEvent')
 
-const getAddHearingOutcomeHandler = ({ addHearingOutcome }) => {
+const getAddHearingOutcomeHandler = ({ addHearingOutcome, auditOperation }) => {
   return async (req, res) => {
     const { params: { courtCode, hearingId, defendantId }, session, body: { hearingOutcomeType, targetHearingId, targetDefendantId } } = req
-    await addHearingOutcome(courtCode, targetHearingId, targetDefendantId, hearingOutcomeType)
+
+    await addHearingOutcome(
+      courtCode, targetHearingId, targetDefendantId, hearingOutcomeType,
+      operation => auditOperation('CREATE_HEARING_OUTCOME', hearingOutcomeAuditEvent(req, res), operation)
+    )
+
     session.addHearingOutcomeSuccess = true
     trackEvent(
       'PiCPrepareACaseHearingOutcomes',

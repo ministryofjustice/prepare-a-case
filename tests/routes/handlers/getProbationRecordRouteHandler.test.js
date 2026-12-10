@@ -1,4 +1,4 @@
-/* global describe, it, expect, jest */
+/* global describe, it, expect, jest, beforeEach */
 
 describe('getProbationRecordRouteHandler', () => {
   const {
@@ -6,7 +6,12 @@ describe('getProbationRecordRouteHandler', () => {
     getCaseAndTemplateValuesMock,
     mockResponse
   } = require('./test-helpers')
-  const subject = require('../../../server/routes/handlers/getProbationRecordRouteHandler')(communityServiceMock, getCaseAndTemplateValuesMock)
+  const auditOperationMock = jest.fn(async (action, event, operation) => operation())
+  const subject = require('../../../server/routes/handlers/getProbationRecordRouteHandler')(
+    communityServiceMock,
+    getCaseAndTemplateValuesMock,
+    auditOperationMock
+  )
   const testDefendantId = 'test-defendant-id'
   const testHearingId = 'test-hearing-id'
 
@@ -27,6 +32,12 @@ describe('getProbationRecordRouteHandler', () => {
   const testCrn = 'test-crn'
   const testCase = { caseId: 'test-case-id', crn: testCrn, defendantName: 'Joe Bloggs' }
   const testCommunityResponse = { crn: testCrn }
+
+  beforeEach(() => {
+    mockResponse.render.mockImplementation((view, values, callback) => {
+      callback(null, 'rendered html')
+    })
+  })
 
   it('should return case and template values', async () => {
     // Given
@@ -52,7 +63,7 @@ describe('getProbationRecordRouteHandler', () => {
       params: { ...testTemplateValues.params, showAllPreviousOrders: true },
       data: { ...testTemplateValues.data, communityData: testCommunityResponse },
       title: 'Joe Bloggs - Probation record'
-    })
+    }, expect.any(Function))
   })
 
   it('should render error page when getCaseAndTemplateValues returns error', async () => {
@@ -69,6 +80,6 @@ describe('getProbationRecordRouteHandler', () => {
     // Then
     expect(getCaseAndTemplateValuesMock).toHaveBeenLastCalledWith(mockRequest)
     expect(communityServiceMock.getProbationRecord).not.toHaveBeenCalled()
-    expect(mockResponse.render).toHaveBeenCalledWith('error', { status: testErrorResponse.status })
+    expect(mockResponse.render).toHaveBeenCalledWith('error', { status: testErrorResponse.status }, expect.any(Function))
   })
 })

@@ -26,7 +26,12 @@ const nunjucksFilters = require('../../utils/nunjucksFilters')
 
 const getCaseAndTemplateValues = require('./getCaseTemplateValuesHelper')({ getCase })
 
-const getProbationRecordHandler = require('./getProbationRecordRouteHandler')({ getProbationRecord }, getCaseAndTemplateValues)
+const createProbationRecordHandler = auditOperation =>
+  require('./getProbationRecordRouteHandler')(
+    { getProbationRecord },
+    getCaseAndTemplateValues,
+    auditOperation
+  )
 
 const getMatchingRecordHandler = require('./matchRecords/matchingRecordRouteHandler')(getMatchDetails, getCaseAndTemplateValues)
 
@@ -36,34 +41,47 @@ const postDefendantMatchRouteHandler = require('./matchRecords/defendantMatchRou
 
 const outcomesRouter = require('./outcomes')
 
-const addCaseCommentRequestHandler = require('./getAddCommentRequestHandler')({ addCaseComment, deleteCaseCommentDraft })
+const createAddCaseCommentRequestHandler = auditOperation =>
+  require('./getAddCommentRequestHandler')({ addCaseComment, deleteCaseCommentDraft, auditOperation })
 
 const deleteCaseCommentConfirmationHandler = require('./getDeleteCaseCommentConfirmationHandler')(getCaseAndTemplateValues)
 
-const deleteCaseCommentHandler = require('./getDeleteCaseCommentHandler')({ deleteCaseComment })
+const createDeleteCaseCommentHandler = auditOperation =>
+  require('./getDeleteCaseCommentHandler')({ deleteCaseComment, auditOperation })
 
-const addHearingNoteRequestHandler = require('./getAddHearingNoteRequestHandler')({ addHearingNote, deleteHearingNoteDraft })
+const createAddHearingNoteRequestHandler = auditOperation =>
+  require('./getAddHearingNoteRequestHandler')({ addHearingNote, deleteHearingNoteDraft, auditOperation })
 
 const deleteHearingNoteConfirmationHandler = require('./getDeleteHearingNoteConfirmationHandler')(getCaseAndTemplateValues)
 
-const deleteHearingNoteHandler = require('./getDeleteHearingNoteHandler')({ deleteHearingNote })
+const createDeleteHearingNoteHandler = auditOperation =>
+  require('./getDeleteHearingNoteHandler')({ deleteHearingNote, auditOperation })
 
-const autoSaveHearingNoteHandler = require('./getAutoSaveHearingNoteHandler')({ saveDraftHearingNote })
+const createAutoSaveHearingNoteHandler = auditOperation =>
+  require('./getAutoSaveHearingNoteHandler')({ saveDraftHearingNote, auditOperation })
 
-const autoSaveHearingNoteEditHandler = require('./getAutoSaveHearingNoteEditsHandler')({ updateHearingNote })
+const createAutoSaveHearingNoteEditHandler = auditOperation =>
+  require('./getAutoSaveHearingNoteEditsHandler')({ updateHearingNote, auditOperation })
 
 const caseSearchHandler = require('./getCaseSearchHandler')({ searchCases }, getCaseSearchType)
 
-const cancelHearingNoteDraftHandler = require('./getCancelHearingNoteDraftHandler')({ deleteHearingNoteDraft })
+const createCancelHearingNoteDraftHandler = auditOperation =>
+  require('./getCancelHearingNoteDraftHandler')({ deleteHearingNoteDraft, auditOperation })
 
-const addHearingOutcomeHandler = require('./getAddHearingOutcomeHandler')({ addHearingOutcome })
-const editHearingOutcomeHandler = require('./getEditHearingOutcomeHandler')({ addHearingOutcome })
+const createAddHearingOutcomeHandler = auditOperation =>
+  require('./getAddHearingOutcomeHandler')({ addHearingOutcome, auditOperation })
 
-const autoSaveCaseCommentHandler = require('./getAutoSaveCaseCommentHandler')({ saveDraftCaseComment })
+const createEditHearingOutcomeHandler = auditOperation =>
+  require('./getEditHearingOutcomeHandler')({ addHearingOutcome, auditOperation })
 
-const cancelCaseCommentDraftHandler = require('./getCancelCaseCommentDraftHandler')({ deleteCaseCommentDraft })
+const createAutoSaveCaseCommentHandler = auditOperation =>
+  require('./getAutoSaveCaseCommentHandler')({ saveDraftCaseComment, auditOperation })
 
-const updateCaseCommentHandler = require('./getUpdateCommentRequestHandler')({ updateCaseComment })
+const createCancelCaseCommentDraftHandler = auditOperation =>
+  require('./getCancelCaseCommentDraftHandler')({ deleteCaseCommentDraft, auditOperation })
+
+const createUpdateCaseCommentHandler = auditOperation =>
+  require('./getUpdateCommentRequestHandler')({ updateCaseComment, auditOperation })
 
 const pagedCaseListRouteHandler = require('./getPagedCaseListRouteHandler')({ getPagedCaseList }, { getPreferences, updatePreferences, getFilters, setFilters })
 
@@ -83,26 +101,26 @@ const setNotificationPreviewHandler = require('./notifications/setNotificationPr
 
 module.exports = {
   getCaseAndTemplateValues,
-  getProbationRecordHandler,
+  createProbationRecordHandler,
   getMatchingRecordHandler,
   getCancelMatchRouteHandler,
   postDefendantMatchRouteHandler,
   outcomesRouter,
-  addCaseCommentRequestHandler,
+  createAddCaseCommentRequestHandler,
   deleteCaseCommentConfirmationHandler,
-  deleteCaseCommentHandler,
-  addHearingNoteRequestHandler,
+  createDeleteCaseCommentHandler,
+  createAddHearingNoteRequestHandler,
   deleteHearingNoteConfirmationHandler,
-  deleteHearingNoteHandler,
-  cancelHearingNoteDraftHandler,
-  autoSaveHearingNoteHandler,
-  autoSaveHearingNoteEditHandler,
+  createDeleteHearingNoteHandler,
+  createCancelHearingNoteDraftHandler,
+  createAutoSaveHearingNoteHandler,
+  createAutoSaveHearingNoteEditHandler,
   caseSearchHandler,
-  addHearingOutcomeHandler,
-  editHearingOutcomeHandler,
-  autoSaveCaseCommentHandler,
-  cancelCaseCommentDraftHandler,
-  updateCaseCommentHandler,
+  createAddHearingOutcomeHandler,
+  createEditHearingOutcomeHandler,
+  createAutoSaveCaseCommentHandler,
+  createCancelCaseCommentDraftHandler,
+  createUpdateCaseCommentHandler,
   pagedCaseListRouteHandler,
   createCaseSummaryHandler,
   setNotificationHandler,
