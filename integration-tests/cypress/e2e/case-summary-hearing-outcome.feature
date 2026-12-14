@@ -201,3 +201,30 @@ Feature: Case progress - Hearing outcome
       | Other                   |
     And the "add-hearing-outcome-modal" modal should have the button "Send to admin"
     And the "add-hearing-outcome-modal" modal should have the Cancel link as button
+  
+    Scenario: Editing a NEW outcome then opening the create modal
+    Given I am an authenticated user
+    And I click the "Accept analytics cookies" button
+    When I navigate to the "/B14LO/hearing/5b9c8c1d-e552-494e-bc90-d475740c64d8/defendant/8597a10b-d330-43e5-80c3-27ce3b46979f/summary" base route
+
+    And I click "Edit" for hearing "2aa6f5e0-f842-4939-bc6a-01346abc09e5"
+    Then I should "see" the "add-hearing-outcome-modal" modal
+    And the "add-hearing-outcome-modal" modal field "outcomeAction" should have value "edit"
+    And the "add-hearing-outcome-modal" modal field "previousOutcomeType" should have value "REPORT_REQUESTED"
+
+    When I click the Cancel option on the "add-hearing-outcome-modal" modal
+    Then I should "NOT see" the "add-hearing-outcome-modal" modal
+
+    When I click "Send outcome to admin" for hearing "2aa6f5e0-f842-4939-bc6a-01346abc09e3"
+    Then I should "see" the "add-hearing-outcome-modal" modal
+    And the "add-hearing-outcome-modal" modal field "outcomeAction" should have value "create"
+    And the "add-hearing-outcome-modal" modal field "previousOutcomeType" should have value ""
+
+  Scenario: Editing an IN_PROGRESS outcome passes the previous outcome
+    Given I am an authenticated user
+    And I click the "Accept analytics cookies" button
+    When I navigate to the "/B14LO/hearing/5b9c8c1d-e552-494e-bc90-d475740c64d8/defendant/8597a10b-d330-43e5-80c3-27ce3b46979f/summary" base route
+
+    And I click "Edit" for hearing "2aa6f5e0-f842-4939-bc6a-01346abc09e7"
+    Then I should "see" the "edit-hearing-outcome-modal" modal
+    And the "edit-hearing-outcome-modal" modal field "previousOutcomeType" should have value "ADJOURNED"
