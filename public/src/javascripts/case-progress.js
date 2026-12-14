@@ -153,6 +153,12 @@
       const targetDefendantIdInput = outcomeModalForm.querySelector('input[name=targetDefendantId]')
       targetHearingIdInput.value = event.relatedTarget.dataset.hearingid
       targetDefendantIdInput.value = event.relatedTarget.dataset.defendantid
+      outcomeModalForm.querySelector('input[name=previousOutcomeType]').value =
+        event.relatedTarget.dataset.previousOutcomeType || ''
+      const actionInput = outcomeModalForm.querySelector('input[name=outcomeAction]')
+      if (actionInput) {
+        actionInput.value = event.relatedTarget.dataset.outcomeAction || 'create'
+      }
       const selectInput = outcomeModalForm.querySelector('select')
       selectInput.focus()
     })

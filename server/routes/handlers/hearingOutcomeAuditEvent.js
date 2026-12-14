@@ -1,4 +1,4 @@
-module.exports = (req, res) => ({
+module.exports = (req, res, hearingOutcomeState, previousOutcomeType) => ({
   who: res.locals.user.username,
   subjectType: 'NOT_APPLICABLE',
   correlationId: req.id,
@@ -7,6 +7,8 @@ module.exports = (req, res) => ({
     defendantId: req.params.defendantId,
     targetHearingId: req.body.targetHearingId,
     targetDefendantId: req.body.targetDefendantId,
-    hearingOutcomeType: req.body.hearingOutcomeType
+    hearingOutcomeType: req.body.hearingOutcomeType,
+    ...(hearingOutcomeState && { hearingOutcomeState }),
+    ...(previousOutcomeType && { previousOutcomeType })
   }
 })
