@@ -2,11 +2,15 @@ const hearingOutcomeAuditEvent = require('./hearingOutcomeAuditEvent')
 
 const getEditHearingOutcomeHandler = ({ addHearingOutcome, auditOperation }) => {
   return async (req, res) => {
-    const { params: { courtCode, hearingId, defendantId }, session, body: { hearingOutcomeType, targetHearingId, targetDefendantId } } = req
+    const {
+      params: { courtCode, hearingId, defendantId },
+      session,
+      body: { hearingOutcomeType, targetHearingId, targetDefendantId, previousOutcomeType }
+    } = req
 
     await addHearingOutcome(
       courtCode, targetHearingId, targetDefendantId, hearingOutcomeType,
-      operation => auditOperation('EDIT_HEARING_OUTCOME', hearingOutcomeAuditEvent(req, res), operation)
+      operation => auditOperation('EDIT_HEARING_OUTCOME', hearingOutcomeAuditEvent(req, res, 'IN_PROGRESS', previousOutcomeType), operation)
     )
 
     session.editHearingOutcomeSuccess = true

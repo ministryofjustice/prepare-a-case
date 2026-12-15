@@ -15,6 +15,10 @@ Then('hearing {string} should have button "Send outcome to admin"', ($hearingId)
   })
 })
 
+Then('the {string} modal field {string} should have value {string}', (modal, field, value) => {
+  cy.get(`#${modal} input[name="${field}"]`).should('have.value', value)
+})
+
 Then('hearing {string} should have link "Edit"', ($hearingId) => {
   cy.get(`#case-progress-hearing-${$hearingId}`).within(() => {
     cy.get('.hearing-outcome-edit').contains('Edit').should('exist')
