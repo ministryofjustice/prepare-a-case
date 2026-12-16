@@ -45,7 +45,7 @@ const {
   createAddHearingNoteRequestHandler,
   createAutoSaveHearingNoteHandler,
   createAutoSaveHearingNoteEditHandler,
-  caseSearchHandler,
+  createCaseSearchHandler,
   createCancelHearingNoteDraftHandler,
   createAddHearingOutcomeHandler,
   createEditHearingOutcomeHandler,
@@ -86,6 +86,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
   const addHearingOutcomeHandler = createAddHearingOutcomeHandler(auditOperation)
   const editHearingOutcomeHandler = createEditHearingOutcomeHandler(auditOperation)
   const deleteHearingNoteHandler = createDeleteHearingNoteHandler(auditOperation)
+  const caseSearchHandler = createCaseSearchHandler(auditOperation)
   router.use(authenticationMiddleware())
   router.use(health)
   router.use(setOriginScreenUrl)

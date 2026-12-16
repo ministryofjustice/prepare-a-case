@@ -428,7 +428,7 @@ const createCaseService = apiUrl => {
       await create(urlString)
     },
 
-    searchCases: async (term, type, page, pageSize, sortOrder) => {
+    searchCases: async (term, type, page, pageSize, sortOrder, onNotFound) => {
       try {
         return await request(`${apiUrl}/search`, {
           term,
@@ -439,6 +439,7 @@ const createCaseService = apiUrl => {
         })
       } catch (e) {
         if (e.response && e.response.status === 404) {
+          if (onNotFound) onNotFound()
           return { data: {} }
         }
         throw e
