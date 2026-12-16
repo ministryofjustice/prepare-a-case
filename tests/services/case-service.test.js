@@ -619,15 +619,17 @@ describe('Case service', () => {
 
   it('should call the API to search by CRN and return empty data on 404', async () => {
     const term = 'C123'
+    const onNotFound = jest.fn()
     const endpoint = `${apiUrl}/search?term=${term}`
     moxios.stubRequest(endpoint, {
       status: 404
     })
 
-    const response = await searchCases(term)
+    const response = await searchCases(term, undefined, undefined, undefined, undefined, onNotFound)
     const mostRecent = moxios.requests.mostRecent()
     expect(mostRecent.url).toBe(endpoint)
     expect(response.data).toStrictEqual({})
+    expect(onNotFound).toHaveBeenCalledTimes(1)
     return response
   })
 
