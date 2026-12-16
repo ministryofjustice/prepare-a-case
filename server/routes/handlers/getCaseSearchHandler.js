@@ -57,11 +57,6 @@ const getCaseSearchHandler = ({ searchCases, auditOperation }, getCaseSearchType
         return { failureReason: 'Invalid search term or type' }
       }
 
-      auditEvent.details = {
-        ...auditEvent.details,
-        queryParams: { ...auditEvent.details.queryParams, searchType: type }
-      }
-
       let notFound = false
       const data = await searchCases(term, type, page, pageSize, sortOrder, () => {
         notFound = true
