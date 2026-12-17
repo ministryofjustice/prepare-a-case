@@ -44,10 +44,6 @@ const retryWithExponentialBackoff = async (fn, maxRetries = 5, initialDelay = 10
 
 const createCaseService = apiUrl => {
   return {
-    getCaseHistory: async caseId => {
-      const res = await request(`${apiUrl}/cases/${caseId}`)
-      return res.data
-    },
     getMatchDetails: async defendantId => {
       const res = await request(
         `${apiUrl}/defendant/${defendantId}/matchesDetail`
