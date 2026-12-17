@@ -93,7 +93,6 @@ const renderCaseSummary = async (utils, req, res, auditEvent) => {
 
   templateValues.config = { ...settings.case }
 
-  templateValues.enableCaseHistory = settings.enableCaseHistory
   templateValues.currentUserUuid = res.locals.user.uuid
   const context = { court: courtCode, username: res.locals.user.username, sourceType: templateValues.data.source }
   const hearingOutcomesEnabled = featuresToggles.hearingOutcomes.isEnabled(context)

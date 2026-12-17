@@ -13,7 +13,6 @@ const {
   getCaseList,
   deleteOffender,
   updateOffender,
-  getCaseHistory,
   files: caseFiles,
   workflow
 } = require('../services/case-service')
@@ -167,19 +166,6 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         .status(201)
         .cookie('currentCourt', courtCode, cookieOptions)
         .redirect(302, `/${courtCode}/cases`)
-    })
-  )
-
-  router.get(
-    '/:courtCode/cases/:caseId/history',
-    defaults,
-    catchErrors(async (req, res) => {
-      const data = await getCaseHistory(req.params.caseId)
-      res.render('case-history', {
-        caseId: data.caseId,
-        params: req.params,
-        data: JSON.stringify(data, null, 2)
-      })
     })
   )
 
