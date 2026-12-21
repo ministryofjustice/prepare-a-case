@@ -909,6 +909,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     catchErrors(postDefendantMatchRouteHandler(updateCaseDetails))
   )
 
+  // TODO: should we pass the CRN is being unlinked here?
   router.get(
     '/:courtCode/case/:caseId/hearing/:hearingId/match/defendant/:defendantId/nomatch/:unlink?',
     defaults,
@@ -918,7 +919,20 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         session
       } = req
       let redirectUrl
-      const response = await unlinkOffender(defendantId)
+      const response = unlink
+        ? await auditOperation(
+          'UNLINK_NDELIUS_RECORD',
+          {
+            who: res.locals.user.username,
+            subjectType: 'NOT_APPLICABLE',
+            correlationId: req.id,
+            details: { hearingId, defendantId }
+          },
+          () => unlinkOffender(defendantId),
+          result => result.status === 200 ? undefined : 'An error occurred when attempting to unlink NDelius record'
+        )
+        : await unlinkOffender(defendantId)
+
       if (response.status === 200) {
         session.confirmedMatch = {
           name: session.matchName,

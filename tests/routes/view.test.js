@@ -1596,4 +1596,60 @@ describe('Routes', () => {
       }, options)
     })
   })
+
+  it('audits a successful unlink and preserves the redirect', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/nomatch/unlink'
+    caseService.deleteOffender.mockResolvedValueOnce({ status: 200 })
+
+    const response = await request(createAuditTestApp()).get(url)
+
+    expect(response.statusCode).toBe(302)
+    expect(caseService.deleteOffender).toHaveBeenCalledWith('defendant-1')
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'UNLINK_NDELIUS_RECORD_ATTEMPT', 'UNLINK_NDELIUS_RECORD_SUCCESS'
+    ])
+    expect(mockLogAuditEvent.mock.calls[0][0]).toMatchObject({
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details: { hearingId: 'hearing-1', defendantId: 'defendant-1' }
+    })
+  })
+
+  it('audits a non-200 unlink response as failure', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/nomatch/unlink'
+    caseService.deleteOffender.mockResolvedValueOnce({ status: 204 })
+
+    const response = await request(createAuditTestApp()).get(url)
+
+    expect(response.statusCode).toBe(302)
+    expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/match/defendant/defendant-1')
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'UNLINK_NDELIUS_RECORD_ATTEMPT', 'UNLINK_NDELIUS_RECORD_FAILURE'
+    ])
+    expect(mockLogAuditEvent.mock.calls[1][0].details.failureReason).toBe('An error occurred when attempting to unlink NDelius record')
+  })
+
+  it('audits a thrown unlink error as failure', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/nomatch/unlink'
+    caseService.deleteOffender.mockRejectedValueOnce(new Error('Unlink failed'))
+
+    const response = await request(createAuditTestApp()).get(url)
+
+    expect(response.statusCode).toBe(500)
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'UNLINK_NDELIUS_RECORD_ATTEMPT', 'UNLINK_NDELIUS_RECORD_FAILURE'
+    ])
+  })
+
+  it('does not audit confirming no record as an unlink', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/nomatch'
+    caseService.deleteOffender.mockResolvedValueOnce({ status: 200 })
+
+    const response = await request(createAuditTestApp()).get(url)
+
+    expect(response.statusCode).toBe(302)
+    expect(caseService.deleteOffender).toHaveBeenCalledWith('defendant-1')
+    expect(mockLogAuditEvent).not.toHaveBeenCalled()
+  })
 })
