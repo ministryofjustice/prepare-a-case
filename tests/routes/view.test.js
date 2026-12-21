@@ -180,6 +180,8 @@ describe('Routes', () => {
   const createAuditTestApp = render => {
     const testApp = express()
 
+    testApp.use(express.urlencoded({ extended: false }))
+
     testApp.use((req, res, next) => {
       req.id = 'request-123'
       req.session = {}
@@ -639,6 +641,65 @@ describe('Routes', () => {
         )
         expect(response.statusCode).toEqual(302)
       })
+  })
+
+  it('audits a successful NDelius record link', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/confirm'
+
+    const response = await request(createAuditTestApp())
+      .post(url)
+      .type('form')
+      .send({ crn: 'D541487' })
+
+    expect(response.statusCode).toBe(302)
+    expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/defendant/defendant-1/summary')
+    expect(caseService.updateOffender).toHaveBeenCalledWith('defendant-1', expect.any(Object))
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'LINK_NDELIUS_RECORD_ATTEMPT', 'LINK_NDELIUS_RECORD_SUCCESS'
+    ])
+    expect(mockLogAuditEvent.mock.calls[0][0]).toMatchObject({
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details: { hearingId: 'hearing-1', defendantId: 'defendant-1', linkedCrn: 'D541487' }
+    })
+  })
+
+  it('audits a non-200 NDelius record link response as failure', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/confirm'
+    caseService.updateOffender.mockResolvedValueOnce({ status: 204 })
+
+    const response = await request(createAuditTestApp())
+      .post(url)
+      .type('form')
+      .send({ crn: 'D541487' })
+
+    expect(response.statusCode).toBe(302)
+    expect(response.headers.location).toBe(url)
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'LINK_NDELIUS_RECORD_ATTEMPT', 'LINK_NDELIUS_RECORD_FAILURE'
+    ])
+    expect(mockLogAuditEvent.mock.calls[1][0].details).toEqual({
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      linkedCrn: 'D541487',
+      failureReason: 'An error occurred when attempting to link NDelius record'
+    })
+  })
+
+  it('audits a thrown NDelius record link error as failure', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/confirm'
+    caseService.updateOffender.mockRejectedValueOnce(new Error('Link failed'))
+
+    const response = await request(createAuditTestApp())
+      .post(url)
+      .type('form')
+      .send({ crn: 'D541487' })
+
+    expect(response.statusCode).toBe(500)
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'LINK_NDELIUS_RECORD_ATTEMPT', 'LINK_NDELIUS_RECORD_FAILURE'
+    ])
   })
 
   it('defendant unlink route should call case-service and community-service methods', async () => {

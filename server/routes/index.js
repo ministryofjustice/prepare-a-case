@@ -1065,11 +1065,22 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
       } = req
       session.serverError = false
       let redirectUrl
-      const response = await updateCaseDetails(
-        caseId,
-        hearingId,
-        defendantId,
-        crn
+      const response = await auditOperation(
+        'LINK_NDELIUS_RECORD',
+        {
+          who: res.locals.user.username,
+          subjectType: 'NOT_APPLICABLE',
+          correlationId: req.id,
+          details: {
+            hearingId,
+            defendantId,
+            ...(crn ? { linkedCrn: crn } : {})
+          }
+        },
+        () => updateCaseDetails(caseId, hearingId, defendantId, crn),
+        result => result.status === 200
+          ? undefined
+          : 'An error occurred when attempting to link NDelius record'
       )
       if (response.status === 200) {
         session.confirmedMatch = {
