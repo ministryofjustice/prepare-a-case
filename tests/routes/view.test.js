@@ -185,6 +185,7 @@ describe('Routes', () => {
     testApp.use((req, res, next) => {
       req.id = 'request-123'
       req.session = {}
+      req.flash = jest.fn()
       res.locals.user = { username: 'test-user' }
       if (render) res.render = render
       next()
@@ -1712,5 +1713,53 @@ describe('Routes', () => {
     expect(response.statusCode).toBe(302)
     expect(caseService.deleteOffender).toHaveBeenCalledWith('defendant-1')
     expect(mockLogAuditEvent).not.toHaveBeenCalled()
+  })
+
+  describe.each([
+    { required: 'true', notRequired: false, action: 'MOVE_HEARING_OUTCOME_TO_STILL_TO_BE_ADDED' },
+    { required: 'false', notRequired: true, action: 'MOVE_HEARING_OUTCOME_TO_NOT_REQUIRED' }
+  ])('Hearing outcome requirement auditing: $action', ({ required, notRequired, action }) => {
+    const url = '/B14LO/outcomes/hearing/hearing-1/defendant/defendant-1/toggle-hearing-outcome-required'
+    const submit = () => request(createAuditTestApp()).get(url)
+      .query({ hearingOutcomeRequired: required, defendantName: 'Test' })
+
+    const event = {
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details: { hearingId: 'hearing-1', defendantId: 'defendant-1' }
+    }
+
+    it('audits the attempt and success and redirects to Case Summary', async () => {
+      caseService.toggleHearingOutcomeRequired.mockResolvedValueOnce()
+
+      const response = await submit()
+
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/defendant/defendant-1/summary')
+      expect(caseService.toggleHearingOutcomeRequired).toHaveBeenCalledTimes(1)
+      expect(caseService.toggleHearingOutcomeRequired).toHaveBeenCalledWith('hearing-1', 'defendant-1', notRequired)
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: `${action}_ATTEMPT` },
+        { ...event, what: `${action}_SUCCESS` }
+      ])
+    })
+
+    it('audits the attempt and failure and redirects to Case Summary', async () => {
+      caseService.toggleHearingOutcomeRequired.mockRejectedValueOnce(new Error('Update failed'))
+
+      const response = await submit()
+
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/defendant/defendant-1/summary')
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: `${action}_ATTEMPT` },
+        {
+          ...event,
+          what: `${action}_FAILURE`,
+          details: { ...event.details, failureReason: 'Unable to complete operation' }
+        }
+      ])
+    })
   })
 })

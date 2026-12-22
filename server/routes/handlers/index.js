@@ -39,7 +39,7 @@ const getCancelMatchRouteHandler = require('./matchRecords/cancelMatchRouteHandl
 
 const postDefendantMatchRouteHandler = require('./matchRecords/defendantMatchRouteHandler')
 
-const outcomesRouter = require('./outcomes')
+const createOutcomesRouter = require('./outcomes')
 
 const createAddCaseCommentRequestHandler = auditOperation =>
   require('./getAddCommentRequestHandler')({ addCaseComment, deleteCaseCommentDraft, auditOperation })
@@ -106,7 +106,7 @@ module.exports = {
   getMatchingRecordHandler,
   getCancelMatchRouteHandler,
   postDefendantMatchRouteHandler,
-  outcomesRouter,
+  outcomesRouter: createOutcomesRouter,
   createAddCaseCommentRequestHandler,
   deleteCaseCommentConfirmationHandler,
   createDeleteCaseCommentHandler,

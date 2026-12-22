@@ -1132,7 +1132,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     })
   )
 
-  router.use('/:courtCode/outcomes', outcomesRouter)
+  router.use('/:courtCode/outcomes', outcomesRouter(auditOperation))
 
   async function updateCaseDetails (caseId, hearingId, defendantId, crn) {
     const offenderDetail = await getDetails(crn)
