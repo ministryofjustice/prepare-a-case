@@ -1762,4 +1762,52 @@ describe('Routes', () => {
       ])
     })
   })
+
+  describe('Move hearing outcome to resulted auditing', () => {
+    const url = '/B14LO/outcomes/hearing/hearing-1/defendant/defendant-1/move-to-resulted?defendantName=Test'
+    const event = {
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details: { hearingId: 'hearing-1', defendantId: 'defendant-1' }
+    }
+
+    it('audits a successful move and preserves the redirect', async () => {
+      caseService.updateHearingOutcomeToResulted.mockResolvedValueOnce()
+
+      const response = await request(createAuditTestApp()).get(url)
+
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('/B14LO/outcomes/in-progress')
+      expect(caseService.updateHearingOutcomeToResulted).toHaveBeenCalledWith(
+        'B14LO',
+        'hearing-1',
+        'defendant-1',
+        expect.any(String)
+      )
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: 'MOVE_HEARING_OUTCOME_TO_RESULTED_ATTEMPT' },
+        { ...event, what: 'MOVE_HEARING_OUTCOME_TO_RESULTED_SUCCESS' }
+      ])
+    })
+
+    it('audits a failed move and preserves the redirect', async () => {
+      const error = new Error('Update failed')
+      error.response = { status: 500 }
+      caseService.updateHearingOutcomeToResulted.mockRejectedValueOnce(error)
+
+      const response = await request(createAuditTestApp()).get(url)
+
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('/B14LO/outcomes/in-progress')
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: 'MOVE_HEARING_OUTCOME_TO_RESULTED_ATTEMPT' },
+        {
+          ...event,
+          what: 'MOVE_HEARING_OUTCOME_TO_RESULTED_FAILURE',
+          details: { ...event.details, failureReason: 'Unable to complete operation' }
+        }
+      ])
+    })
+  })
 })

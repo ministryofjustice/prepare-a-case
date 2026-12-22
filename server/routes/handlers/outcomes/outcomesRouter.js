@@ -6,7 +6,7 @@ const casesToResultHandler = require('./getCasesToResultHandler')({ getOutcomesL
 const casesInProgressHandler = require('./getCasesInProgressHandler')({ getOutcomesList }, { getFilters, setFilters })
 const getResultedCasesHandler = require('./getResultedCasesHandler')({ getOutcomesList }, { getFilters, setFilters })
 const assignHearingOutcomeRouteHandler = require('./getAssignUserToOutcomeRequestHandler')({ assignHearingOutcome })
-const getMoveToResultedHandler = require('./getMoveToResultedHandler')({ updateHearingOutcomeToResulted, getCase })
+const createMoveToResultedHandler = require('./getMoveToResultedHandler')
 const createToggleHearingOutcomeRequiredHandler = require('./getToggleHearingOutcomeRequiredHandler')
 const postActionsHandler = require('./postActionsHandler')({ assignHearingOutcome })
 
@@ -18,6 +18,10 @@ const createOutcomesRouter = auditOperation => {
   const outcomesRouter = express.Router({ mergeParams: true })
   const getToggleHearingOutcomeRequiredHandler = createToggleHearingOutcomeRequiredHandler(
     { toggleHearingOutcomeRequired },
+    auditOperation
+  )
+  const getMoveToResultedHandler = createMoveToResultedHandler(
+    { updateHearingOutcomeToResulted, getCase },
     auditOperation
   )
 
