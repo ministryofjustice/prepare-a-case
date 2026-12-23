@@ -1030,7 +1030,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     defaults,
     catchErrors(async (req, res) => {
       const {
-        params: { crn },
+        params: { crn, defendantId },
         session
       } = req
       const templateValues = await getCaseAndTemplateValues(req)
@@ -1084,7 +1084,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
             hearingId,
             defendantId,
             oldValue,
-            newValue: crn,
+            newValue: crn
           }
         },
         () => updateCaseDetails(caseId, hearingId, defendantId, crn),

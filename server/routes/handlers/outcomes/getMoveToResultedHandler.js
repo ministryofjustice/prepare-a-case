@@ -12,7 +12,7 @@ const getMoveToResultedHandler = (caseService, auditOperation) => async (req, re
         who: res.locals.user.username,
         subjectType: 'NOT_APPLICABLE',
         correlationId: req.id,
-        details: { hearingId, defendantId, oldValue: 'IN_PROGRESS', newValue: 'RESULTED' } //check old val
+        details: { hearingId, defendantId, oldValue: 'IN_PROGRESS', newValue: 'RESULTED' }
       },
       () => caseService.updateHearingOutcomeToResulted(courtCode, hearingId, defendantId, correlationId)
     )

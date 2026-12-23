@@ -177,14 +177,14 @@ describe('Routes', () => {
       : `${courtCode}/hearing/${hearingId}/defendant/${defendantId}/summary`
   })
 
-  const createAuditTestApp = render => {
+  const createAuditTestApp = (render, session = {}) => {
     const testApp = express()
 
     testApp.use(express.urlencoded({ extended: false }))
 
     testApp.use((req, res, next) => {
       req.id = 'request-123'
-      req.session = {}
+      req.session = session
       req.flash = jest.fn()
       res.locals.user = { username: 'test-user' }
       if (render) res.render = render
@@ -662,7 +662,12 @@ describe('Routes', () => {
       who: 'test-user',
       subjectType: 'NOT_APPLICABLE',
       correlationId: 'request-123',
-      details: { hearingId: 'hearing-1', defendantId: 'defendant-1', linkedCrn: 'D541487' }
+      details: {
+        hearingId: 'hearing-1',
+        defendantId: 'defendant-1',
+        oldValue: undefined,
+        newValue: 'D541487'
+      }
     })
   })
 
@@ -683,7 +688,8 @@ describe('Routes', () => {
     expect(mockLogAuditEvent.mock.calls[1][0].details).toEqual({
       hearingId: 'hearing-1',
       defendantId: 'defendant-1',
-      linkedCrn: 'D541487',
+      oldValue: undefined,
+      newValue: 'D541487',
       failureReason: 'An error occurred when attempting to link NDelius record'
     })
   })
@@ -1674,7 +1680,12 @@ describe('Routes', () => {
       who: 'test-user',
       subjectType: 'NOT_APPLICABLE',
       correlationId: 'request-123',
-      details: { hearingId: 'hearing-1', defendantId: 'defendant-1' }
+      details: {
+        hearingId: 'hearing-1',
+        defendantId: 'defendant-1',
+        oldValue: undefined,
+        newValue: null
+      }
     })
   })
 
@@ -1810,5 +1821,73 @@ describe('Routes', () => {
         }
       ])
     })
+  })
+
+  it.each([
+    { previousCrn: 'D123456', expectedOldValue: 'D123456' },
+    { previousCrn: null, expectedOldValue: null }
+  ])('captures the previous CRN when linking', async ({ previousCrn, expectedOldValue }) => {
+    const session = {}
+    const render = function () { return this.status(200).send('rendered') }
+    const testApp = createAuditTestApp(render, session)
+    const baseUrl = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1'
+
+    caseResponse = { defendantName: 'Test Person', crn: previousCrn }
+    communityService.getDetails
+      .mockResolvedValueOnce({ otherIds: { crn: 'D541487' } })
+      .mockResolvedValueOnce({ otherIds: { crn: 'D541487' } })
+    communityService.getProbationStatusDetails
+      .mockResolvedValueOnce({ status: 'Current' })
+      .mockResolvedValueOnce({ status: 'Current' })
+    caseService.updateOffender.mockResolvedValueOnce({
+      status: 200,
+      data: { probationStatus: 'Current' }
+    })
+
+    const confirmation = await request(testApp).get(`${baseUrl}/confirm/D541487`)
+
+    expect(confirmation.statusCode).toBe(200)
+    expect(session.previousCrn).toEqual({ defendantId: 'defendant-1', crn: expectedOldValue })
+
+    const response = await request(testApp)
+      .post(`${baseUrl}/confirm`)
+      .type('form')
+      .send({ crn: 'D541487' })
+
+    expect(response.statusCode).toBe(302)
+    expect(mockLogAuditEvent.mock.calls[0][0].details).toEqual({
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      oldValue: expectedOldValue,
+      newValue: 'D541487'
+    })
+    expect(session.previousCrn).toBeUndefined()
+  })
+
+  it('captures the previous CRN when unlinking', async () => {
+    const session = {}
+    const render = function () { return this.status(200).send('rendered') }
+    const testApp = createAuditTestApp(render, session)
+    const baseUrl = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1'
+
+    caseResponse = { defendantName: 'Test Person', crn: 'D123456' }
+    communityService.getDetails.mockResolvedValueOnce({ otherIds: { crn: 'D123456' } })
+    caseService.deleteOffender.mockResolvedValueOnce({ status: 200 })
+
+    const confirmation = await request(testApp).get(`${baseUrl}/unlink/D123456`)
+
+    expect(confirmation.statusCode).toBe(200)
+    expect(session.unlinkCrn).toEqual({ defendantId: 'defendant-1', crn: 'D123456' })
+
+    const response = await request(testApp).get(`${baseUrl}/nomatch/unlink`)
+
+    expect(response.statusCode).toBe(302)
+    expect(mockLogAuditEvent.mock.calls[0][0].details).toEqual({
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      oldValue: 'D123456',
+      newValue: null
+    })
+    expect(session.unlinkCrn).toBeUndefined()
   })
 })
