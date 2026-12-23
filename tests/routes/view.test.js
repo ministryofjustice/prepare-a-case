@@ -656,7 +656,7 @@ describe('Routes', () => {
     expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/defendant/defendant-1/summary')
     expect(caseService.updateOffender).toHaveBeenCalledWith('defendant-1', expect.any(Object))
     expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
-      'LINK_NDELIUS_RECORD_ATTEMPT', 'LINK_NDELIUS_RECORD_SUCCESS'
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_SUCCESS'
     ])
     expect(mockLogAuditEvent.mock.calls[0][0]).toMatchObject({
       who: 'test-user',
@@ -678,7 +678,7 @@ describe('Routes', () => {
     expect(response.statusCode).toBe(302)
     expect(response.headers.location).toBe(url)
     expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
-      'LINK_NDELIUS_RECORD_ATTEMPT', 'LINK_NDELIUS_RECORD_FAILURE'
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_FAILURE'
     ])
     expect(mockLogAuditEvent.mock.calls[1][0].details).toEqual({
       hearingId: 'hearing-1',
@@ -699,7 +699,7 @@ describe('Routes', () => {
 
     expect(response.statusCode).toBe(500)
     expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
-      'LINK_NDELIUS_RECORD_ATTEMPT', 'LINK_NDELIUS_RECORD_FAILURE'
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_FAILURE'
     ])
   })
 
@@ -1668,7 +1668,7 @@ describe('Routes', () => {
     expect(response.statusCode).toBe(302)
     expect(caseService.deleteOffender).toHaveBeenCalledWith('defendant-1')
     expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
-      'UNLINK_NDELIUS_RECORD_ATTEMPT', 'UNLINK_NDELIUS_RECORD_SUCCESS'
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_SUCCESS'
     ])
     expect(mockLogAuditEvent.mock.calls[0][0]).toMatchObject({
       who: 'test-user',
@@ -1687,7 +1687,7 @@ describe('Routes', () => {
     expect(response.statusCode).toBe(302)
     expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/match/defendant/defendant-1')
     expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
-      'UNLINK_NDELIUS_RECORD_ATTEMPT', 'UNLINK_NDELIUS_RECORD_FAILURE'
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_FAILURE'
     ])
     expect(mockLogAuditEvent.mock.calls[1][0].details.failureReason).toBe('An error occurred when attempting to unlink NDelius record')
   })
@@ -1700,7 +1700,7 @@ describe('Routes', () => {
 
     expect(response.statusCode).toBe(500)
     expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
-      'UNLINK_NDELIUS_RECORD_ATTEMPT', 'UNLINK_NDELIUS_RECORD_FAILURE'
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_FAILURE'
     ])
   })
 
@@ -1716,18 +1716,19 @@ describe('Routes', () => {
   })
 
   describe.each([
-    { required: 'true', notRequired: false, action: 'MOVE_HEARING_OUTCOME_TO_STILL_TO_BE_ADDED' },
-    { required: 'false', notRequired: true, action: 'MOVE_HEARING_OUTCOME_TO_NOT_REQUIRED' }
-  ])('Hearing outcome requirement auditing: $action', ({ required, notRequired, action }) => {
+    { queryValue: 'true', expectedNotRequired: false },
+    { queryValue: 'false', expectedNotRequired: true }
+  ])('Hearing outcome requirement auditing', ({ queryValue, expectedNotRequired }) => {
     const url = '/B14LO/outcomes/hearing/hearing-1/defendant/defendant-1/toggle-hearing-outcome-required'
     const submit = () => request(createAuditTestApp()).get(url)
-      .query({ hearingOutcomeRequired: required, defendantName: 'Test' })
+      .query({ hearingOutcomeRequired: queryValue, defendantName: 'Test' })
+    const action = 'EDIT_HEARING_OUTCOME_NOT_REQUIRED'
 
     const event = {
       who: 'test-user',
       subjectType: 'NOT_APPLICABLE',
       correlationId: 'request-123',
-      details: { hearingId: 'hearing-1', defendantId: 'defendant-1' }
+      details: { hearingId: 'hearing-1', defendantId: 'defendant-1', oldValue: !expectedNotRequired, newValue: expectedNotRequired }
     }
 
     it('audits the attempt and success and redirects to Case Summary', async () => {
@@ -1738,7 +1739,7 @@ describe('Routes', () => {
       expect(response.statusCode).toBe(302)
       expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/defendant/defendant-1/summary')
       expect(caseService.toggleHearingOutcomeRequired).toHaveBeenCalledTimes(1)
-      expect(caseService.toggleHearingOutcomeRequired).toHaveBeenCalledWith('hearing-1', 'defendant-1', notRequired)
+      expect(caseService.toggleHearingOutcomeRequired).toHaveBeenCalledWith('hearing-1', 'defendant-1', expectedNotRequired)
       expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
         { ...event, what: `${action}_ATTEMPT` },
         { ...event, what: `${action}_SUCCESS` }
@@ -1769,7 +1770,7 @@ describe('Routes', () => {
       who: 'test-user',
       subjectType: 'NOT_APPLICABLE',
       correlationId: 'request-123',
-      details: { hearingId: 'hearing-1', defendantId: 'defendant-1' }
+      details: { hearingId: 'hearing-1', defendantId: 'defendant-1', oldValue: 'IN_PROGRESS', newValue: 'RESULTED' }
     }
 
     it('audits a successful move and preserves the redirect', async () => {
@@ -1786,8 +1787,8 @@ describe('Routes', () => {
         expect.any(String)
       )
       expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
-        { ...event, what: 'MOVE_HEARING_OUTCOME_TO_RESULTED_ATTEMPT' },
-        { ...event, what: 'MOVE_HEARING_OUTCOME_TO_RESULTED_SUCCESS' }
+        { ...event, what: 'EDIT_HEARING_OUTCOME_STATE_ATTEMPT' },
+        { ...event, what: 'EDIT_HEARING_OUTCOME_STATE_SUCCESS' }
       ])
     })
 
@@ -1801,10 +1802,10 @@ describe('Routes', () => {
       expect(response.statusCode).toBe(302)
       expect(response.headers.location).toBe('/B14LO/outcomes/in-progress')
       expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
-        { ...event, what: 'MOVE_HEARING_OUTCOME_TO_RESULTED_ATTEMPT' },
+        { ...event, what: 'EDIT_HEARING_OUTCOME_STATE_ATTEMPT' },
         {
           ...event,
-          what: 'MOVE_HEARING_OUTCOME_TO_RESULTED_FAILURE',
+          what: 'EDIT_HEARING_OUTCOME_STATE_FAILURE',
           details: { ...event.details, failureReason: 'Unable to complete operation' }
         }
       ])

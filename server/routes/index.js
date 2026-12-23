@@ -909,7 +909,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     catchErrors(postDefendantMatchRouteHandler(updateCaseDetails))
   )
 
-  // TODO: should we pass the CRN is being unlinked here?
+  // TODO: audit no match route
   router.get(
     '/:courtCode/case/:caseId/hearing/:hearingId/match/defendant/:defendantId/nomatch/:unlink?',
     defaults,
@@ -918,15 +918,19 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         params: { courtCode, defendantId, hearingId, unlink },
         session
       } = req
+      const oldValue = unlink && session.unlinkCrn?.defendantId === defendantId
+        ? session.unlinkCrn.crn
+        : undefined
+      session.unlinkCrn = undefined
       let redirectUrl
       const response = unlink
         ? await auditOperation(
-          'UNLINK_NDELIUS_RECORD',
+          'EDIT_NDELIUS_RECORD_LINK',
           {
             who: res.locals.user.username,
             subjectType: 'NOT_APPLICABLE',
             correlationId: req.id,
-            details: { hearingId, defendantId }
+            details: { hearingId, defendantId, oldValue, newValue: null }
           },
           () => unlinkOffender(defendantId),
           result => result.status === 200 ? undefined : 'An error occurred when attempting to unlink NDelius record'
@@ -1049,6 +1053,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         ...session
       }
       session.matchName = templateValues.data.defendantName
+      session.previousCrn = { defendantId, crn: templateValues.data.crn || null }
       res.render('match-manual', templateValues)
     })
   )
@@ -1063,10 +1068,14 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         body: { crn },
         session
       } = req
+      const oldValue = session.previousCrn?.defendantId === defendantId
+        ? session.previousCrn.crn
+        : undefined
+      session.previousCrn = undefined
       session.serverError = false
       let redirectUrl
       const response = await auditOperation(
-        'LINK_NDELIUS_RECORD',
+        'EDIT_NDELIUS_RECORD_LINK',
         {
           who: res.locals.user.username,
           subjectType: 'NOT_APPLICABLE',
@@ -1074,7 +1083,8 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
           details: {
             hearingId,
             defendantId,
-            ...(crn ? { linkedCrn: crn } : {})
+            oldValue,
+            newValue: crn,
           }
         },
         () => updateCaseDetails(caseId, hearingId, defendantId, crn),
@@ -1128,6 +1138,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         ...detailResponse
       }
       session.matchName = templateValues.data.defendantName
+      session.unlinkCrn = { defendantId, crn }
       res.render('match-unlink', templateValues)
     })
   )

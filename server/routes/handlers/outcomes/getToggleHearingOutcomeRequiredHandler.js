@@ -3,19 +3,21 @@ const trackEvent = require('../../../utils/analytics')
 const getToggleHearingOutcomeRequiredHandler = (caseService, auditOperation) => async (req, res) => {
   const { params: { courtCode, hearingId, defendantId }, query } = req
   const hearingOutcomeNotRequired = query.hearingOutcomeRequired !== 'true'
-  const auditAction = hearingOutcomeNotRequired
-    ? 'MOVE_HEARING_OUTCOME_TO_NOT_REQUIRED'
-    : 'MOVE_HEARING_OUTCOME_TO_STILL_TO_BE_ADDED'
   const defendantName = query.defendantName
 
   try {
     await auditOperation(
-      auditAction,
+      'EDIT_HEARING_OUTCOME_NOT_REQUIRED',
       {
         who: res.locals.user.username,
         subjectType: 'NOT_APPLICABLE',
         correlationId: req.id,
-        details: { hearingId, defendantId }
+        details: {
+          hearingId,
+          defendantId,
+          oldValue: !hearingOutcomeNotRequired,
+          newValue: hearingOutcomeNotRequired
+        }
       },
       () => caseService.toggleHearingOutcomeRequired(hearingId, defendantId, hearingOutcomeNotRequired)
     )
