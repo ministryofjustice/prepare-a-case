@@ -909,7 +909,6 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     catchErrors(postDefendantMatchRouteHandler(updateCaseDetails))
   )
 
-  // TODO: audit no match route
   router.get(
     '/:courtCode/case/:caseId/hearing/:hearingId/match/defendant/:defendantId/nomatch/:unlink?',
     defaults,
@@ -923,19 +922,22 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         : undefined
       session.unlinkCrn = undefined
       let redirectUrl
-      const response = unlink
-        ? await auditOperation(
-          'EDIT_NDELIUS_RECORD_LINK',
-          {
-            who: res.locals.user.username,
-            subjectType: 'NOT_APPLICABLE',
-            correlationId: req.id,
-            details: { hearingId, defendantId, oldValue, newValue: null }
-          },
-          () => unlinkOffender(defendantId),
-          result => result.status === 200 ? undefined : 'An error occurred when attempting to unlink NDelius record'
-        )
-        : await unlinkOffender(defendantId)
+      const linkAction = unlink ? 'UNLINK' : 'CONFIRM_NO_MATCH'
+      const response = await auditOperation(
+        'EDIT_NDELIUS_RECORD_LINK',
+        {
+          who: res.locals.user.username,
+          subjectType: 'NOT_APPLICABLE',
+          correlationId: req.id,
+          details: { hearingId, defendantId, oldValue, newValue: null, linkAction }
+        },
+        () => unlinkOffender(defendantId),
+        result => result.status === 200
+          ? undefined
+          : unlink
+            ? 'An error occurred when attempting to unlink NDelius record'
+            : 'An error occurred when attempting to confirm no NDelius record'
+      )
 
       if (response.status === 200) {
         session.confirmedMatch = {
@@ -1084,7 +1086,8 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
             hearingId,
             defendantId,
             oldValue,
-            newValue: crn
+            newValue: crn,
+            linkAction: 'LINK'
           }
         },
         () => updateCaseDetails(caseId, hearingId, defendantId, crn),
