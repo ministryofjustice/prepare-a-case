@@ -13,7 +13,6 @@ const {
   getCaseList,
   deleteOffender,
   updateOffender,
-  getCaseHistory,
   files: caseFiles,
   workflow
 } = require('../services/case-service')
@@ -167,19 +166,6 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         .status(201)
         .cookie('currentCourt', courtCode, cookieOptions)
         .redirect(302, `/${courtCode}/cases`)
-    })
-  )
-
-  router.get(
-    '/:courtCode/cases/:caseId/history',
-    defaults,
-    catchErrors(async (req, res) => {
-      const data = await getCaseHistory(req.params.caseId)
-      res.render('case-history', {
-        caseId: data.caseId,
-        params: req.params,
-        data: JSON.stringify(data, null, 2)
-      })
     })
   )
 
@@ -931,8 +917,28 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         params: { courtCode, defendantId, hearingId, unlink },
         session
       } = req
+      const oldValue = unlink && session.unlinkCrn?.defendantId === defendantId
+        ? session.unlinkCrn.crn
+        : undefined
+      session.unlinkCrn = undefined
       let redirectUrl
-      const response = await unlinkOffender(defendantId)
+      const linkAction = unlink ? 'UNLINK' : 'CONFIRM_NO_MATCH'
+      const response = await auditOperation(
+        'EDIT_NDELIUS_RECORD_LINK',
+        {
+          who: res.locals.user.username,
+          subjectType: 'NOT_APPLICABLE',
+          correlationId: req.id,
+          details: { hearingId, defendantId, oldValue, newValue: null, linkAction }
+        },
+        () => unlinkOffender(defendantId),
+        result => result.status === 200
+          ? undefined
+          : unlink
+            ? 'An error occurred when attempting to unlink NDelius record'
+            : 'An error occurred when attempting to confirm no NDelius record'
+      )
+
       if (response.status === 200) {
         session.confirmedMatch = {
           name: session.matchName,
@@ -1026,7 +1032,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
     defaults,
     catchErrors(async (req, res) => {
       const {
-        params: { crn },
+        params: { crn, defendantId },
         session
       } = req
       const templateValues = await getCaseAndTemplateValues(req)
@@ -1049,6 +1055,7 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         ...session
       }
       session.matchName = templateValues.data.defendantName
+      session.previousCrn = { defendantId, crn: templateValues.data.crn || null }
       res.render('match-manual', templateValues)
     })
   )
@@ -1063,13 +1070,30 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         body: { crn },
         session
       } = req
+      const oldValue = session.previousCrn?.defendantId === defendantId
+        ? session.previousCrn.crn
+        : undefined
+      session.previousCrn = undefined
       session.serverError = false
       let redirectUrl
-      const response = await updateCaseDetails(
-        caseId,
-        hearingId,
-        defendantId,
-        crn
+      const response = await auditOperation(
+        'EDIT_NDELIUS_RECORD_LINK',
+        {
+          who: res.locals.user.username,
+          subjectType: 'NOT_APPLICABLE',
+          correlationId: req.id,
+          details: {
+            hearingId,
+            defendantId,
+            oldValue,
+            newValue: crn,
+            linkAction: 'LINK'
+          }
+        },
+        () => updateCaseDetails(caseId, hearingId, defendantId, crn),
+        result => result.status === 200
+          ? undefined
+          : 'An error occurred when attempting to link NDelius record'
       )
       if (response.status === 200) {
         session.confirmedMatch = {
@@ -1117,11 +1141,12 @@ module.exports = function Index ({ authenticationMiddleware, auditOperation }) {
         ...detailResponse
       }
       session.matchName = templateValues.data.defendantName
+      session.unlinkCrn = { defendantId, crn }
       res.render('match-unlink', templateValues)
     })
   )
 
-  router.use('/:courtCode/outcomes', outcomesRouter)
+  router.use('/:courtCode/outcomes', outcomesRouter(auditOperation))
 
   async function updateCaseDetails (caseId, hearingId, defendantId, crn) {
     const offenderDetail = await getDetails(crn)

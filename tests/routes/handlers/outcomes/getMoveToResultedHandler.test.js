@@ -5,7 +5,11 @@ describe('getMoveToResultedHandler', () => {
     caseServiceMock,
     mockResponse
   } = require('../test-helpers')
-  const subject = require('../../../../server/routes/handlers/outcomes/getMoveToResultedHandler')(caseServiceMock)
+  const auditOperation = (action, event, operation) => operation()
+  const subject = require('../../../../server/routes/handlers/outcomes/getMoveToResultedHandler')(
+    caseServiceMock,
+    auditOperation
+  )
   const hearingId = 'test-hearing-id'
   const defendantId = 'test-defendant-id'
   const courtCode = 'B1007'

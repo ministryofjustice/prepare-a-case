@@ -1,14 +1,25 @@
 const trackEvent = require('../../../utils/analytics')
 const { v4: uuidv4 } = require('uuid')
-const getMoveToResultedHandler = caseService => async (req, res) => {
+
+const getMoveToResultedHandler = (caseService, auditOperation) => async (req, res) => {
   const { params: { courtCode, hearingId, defendantId }, session } = req
   const correlationId = uuidv4()
 
   try {
-    await caseService.updateHearingOutcomeToResulted(courtCode, hearingId, defendantId, correlationId)
+    await auditOperation(
+      'EDIT_HEARING_OUTCOME_STATE',
+      {
+        who: res.locals.user.username,
+        subjectType: 'NOT_APPLICABLE',
+        correlationId: req.id,
+        details: { hearingId, defendantId, oldValue: 'IN_PROGRESS', newValue: 'RESULTED' }
+      },
+      () => caseService.updateHearingOutcomeToResulted(courtCode, hearingId, defendantId, correlationId)
+    )
+
     session.moveToResultedSuccess = req.query.defendantName
   } catch (e) {
-    if (e.response.status === 403 || e.response.status === 401) {
+    if (e.response?.status === 403 || e.response?.status === 401) {
       req.flash('global-error', 'Request was unsuccessful. Check that you are still assigned to the case you are trying to result.')
     } else {
       req.flash('global-error', e.message)

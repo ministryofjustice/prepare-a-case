@@ -177,12 +177,15 @@ describe('Routes', () => {
       : `${courtCode}/hearing/${hearingId}/defendant/${defendantId}/summary`
   })
 
-  const createAuditTestApp = render => {
+  const createAuditTestApp = (render, session = {}) => {
     const testApp = express()
+
+    testApp.use(express.urlencoded({ extended: false }))
 
     testApp.use((req, res, next) => {
       req.id = 'request-123'
-      req.session = {}
+      req.session = session
+      req.flash = jest.fn()
       res.locals.user = { username: 'test-user' }
       if (render) res.render = render
       next()
@@ -639,6 +642,73 @@ describe('Routes', () => {
         )
         expect(response.statusCode).toEqual(302)
       })
+  })
+
+  it('audits a successful NDelius record link', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/confirm'
+
+    const response = await request(createAuditTestApp())
+      .post(url)
+      .type('form')
+      .send({ crn: 'D541487' })
+
+    expect(response.statusCode).toBe(302)
+    expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/defendant/defendant-1/summary')
+    expect(caseService.updateOffender).toHaveBeenCalledWith('defendant-1', expect.any(Object))
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_SUCCESS'
+    ])
+    expect(mockLogAuditEvent.mock.calls[0][0]).toMatchObject({
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details: {
+        hearingId: 'hearing-1',
+        defendantId: 'defendant-1',
+        oldValue: undefined,
+        newValue: 'D541487',
+        linkAction: 'LINK'
+      }
+    })
+  })
+
+  it('audits a non-200 NDelius record link response as failure', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/confirm'
+    caseService.updateOffender.mockResolvedValueOnce({ status: 204 })
+
+    const response = await request(createAuditTestApp())
+      .post(url)
+      .type('form')
+      .send({ crn: 'D541487' })
+
+    expect(response.statusCode).toBe(302)
+    expect(response.headers.location).toBe(url)
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_FAILURE'
+    ])
+    expect(mockLogAuditEvent.mock.calls[1][0].details).toEqual({
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      oldValue: undefined,
+      newValue: 'D541487',
+      linkAction: 'LINK',
+      failureReason: 'An error occurred when attempting to link NDelius record'
+    })
+  })
+
+  it('audits a thrown NDelius record link error as failure', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/confirm'
+    caseService.updateOffender.mockRejectedValueOnce(new Error('Link failed'))
+
+    const response = await request(createAuditTestApp())
+      .post(url)
+      .type('form')
+      .send({ crn: 'D541487' })
+
+    expect(response.statusCode).toBe(500)
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_FAILURE'
+    ])
   })
 
   it('defendant unlink route should call case-service and community-service methods', async () => {
@@ -1595,5 +1665,268 @@ describe('Routes', () => {
         }
       }, options)
     })
+  })
+
+  it('audits a successful unlink and preserves the redirect', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/nomatch/unlink'
+    caseService.deleteOffender.mockResolvedValueOnce({ status: 200 })
+
+    const response = await request(createAuditTestApp()).get(url)
+
+    expect(response.statusCode).toBe(302)
+    expect(caseService.deleteOffender).toHaveBeenCalledWith('defendant-1')
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_SUCCESS'
+    ])
+    expect(mockLogAuditEvent.mock.calls[0][0]).toMatchObject({
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details: {
+        hearingId: 'hearing-1',
+        defendantId: 'defendant-1',
+        oldValue: undefined,
+        newValue: null,
+        linkAction: 'UNLINK'
+      }
+    })
+  })
+
+  it('audits a non-200 unlink response as failure', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/nomatch/unlink'
+    caseService.deleteOffender.mockResolvedValueOnce({ status: 204 })
+
+    const response = await request(createAuditTestApp()).get(url)
+
+    expect(response.statusCode).toBe(302)
+    expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/match/defendant/defendant-1')
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_FAILURE'
+    ])
+    expect(mockLogAuditEvent.mock.calls[1][0].details.failureReason).toBe('An error occurred when attempting to unlink NDelius record')
+  })
+
+  it('audits a thrown unlink error as failure', async () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/nomatch/unlink'
+    caseService.deleteOffender.mockRejectedValueOnce(new Error('Unlink failed'))
+
+    const response = await request(createAuditTestApp()).get(url)
+
+    expect(response.statusCode).toBe(500)
+    expect(mockLogAuditEvent.mock.calls.map(([event]) => event.what)).toEqual([
+      'EDIT_NDELIUS_RECORD_LINK_ATTEMPT', 'EDIT_NDELIUS_RECORD_LINK_FAILURE'
+    ])
+  })
+
+  describe('confirming no NDelius record auditing', () => {
+    const url = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1/nomatch'
+    const event = {
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details: {
+        hearingId: 'hearing-1',
+        defendantId: 'defendant-1',
+        oldValue: undefined,
+        newValue: null,
+        linkAction: 'CONFIRM_NO_MATCH'
+      }
+    }
+
+    it('audits a successful confirmation', async () => {
+      caseService.deleteOffender.mockResolvedValueOnce({ status: 200 })
+
+      const response = await request(createAuditTestApp()).get(url)
+
+      expect(response.statusCode).toBe(302)
+      expect(caseService.deleteOffender).toHaveBeenCalledWith('defendant-1')
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: 'EDIT_NDELIUS_RECORD_LINK_ATTEMPT' },
+        { ...event, what: 'EDIT_NDELIUS_RECORD_LINK_SUCCESS' }
+      ])
+    })
+
+    it('audits a thrown error', async () => {
+      caseService.deleteOffender.mockRejectedValueOnce(new Error('Update failed'))
+
+      const response = await request(createAuditTestApp()).get(url)
+
+      expect(response.statusCode).toBe(500)
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: 'EDIT_NDELIUS_RECORD_LINK_ATTEMPT' },
+        {
+          ...event,
+          what: 'EDIT_NDELIUS_RECORD_LINK_FAILURE',
+          details: { ...event.details, failureReason: 'Unable to complete operation' }
+        }
+      ])
+    })
+  })
+
+  describe.each([
+    { queryValue: 'true', expectedNotRequired: false },
+    { queryValue: 'false', expectedNotRequired: true }
+  ])('Hearing outcome requirement auditing', ({ queryValue, expectedNotRequired }) => {
+    const url = '/B14LO/outcomes/hearing/hearing-1/defendant/defendant-1/toggle-hearing-outcome-required'
+    const submit = () => request(createAuditTestApp()).get(url)
+      .query({ hearingOutcomeRequired: queryValue, defendantName: 'Test' })
+    const action = 'EDIT_HEARING_OUTCOME_NOT_REQUIRED'
+
+    const event = {
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details: { hearingId: 'hearing-1', defendantId: 'defendant-1', oldValue: !expectedNotRequired, newValue: expectedNotRequired }
+    }
+
+    it('audits the attempt and success and redirects to Case Summary', async () => {
+      caseService.toggleHearingOutcomeRequired.mockResolvedValueOnce()
+
+      const response = await submit()
+
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/defendant/defendant-1/summary')
+      expect(caseService.toggleHearingOutcomeRequired).toHaveBeenCalledTimes(1)
+      expect(caseService.toggleHearingOutcomeRequired).toHaveBeenCalledWith('hearing-1', 'defendant-1', expectedNotRequired)
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: `${action}_ATTEMPT` },
+        { ...event, what: `${action}_SUCCESS` }
+      ])
+    })
+
+    it('audits the attempt and failure and redirects to Case Summary', async () => {
+      caseService.toggleHearingOutcomeRequired.mockRejectedValueOnce(new Error('Update failed'))
+
+      const response = await submit()
+
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('/B14LO/hearing/hearing-1/defendant/defendant-1/summary')
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: `${action}_ATTEMPT` },
+        {
+          ...event,
+          what: `${action}_FAILURE`,
+          details: { ...event.details, failureReason: 'Unable to complete operation' }
+        }
+      ])
+    })
+  })
+
+  describe('Move hearing outcome to resulted auditing', () => {
+    const url = '/B14LO/outcomes/hearing/hearing-1/defendant/defendant-1/move-to-resulted?defendantName=Test'
+    const event = {
+      who: 'test-user',
+      subjectType: 'NOT_APPLICABLE',
+      correlationId: 'request-123',
+      details: { hearingId: 'hearing-1', defendantId: 'defendant-1', oldValue: 'IN_PROGRESS', newValue: 'RESULTED' }
+    }
+
+    it('audits a successful move and preserves the redirect', async () => {
+      caseService.updateHearingOutcomeToResulted.mockResolvedValueOnce()
+
+      const response = await request(createAuditTestApp()).get(url)
+
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('/B14LO/outcomes/in-progress')
+      expect(caseService.updateHearingOutcomeToResulted).toHaveBeenCalledWith(
+        'B14LO',
+        'hearing-1',
+        'defendant-1',
+        expect.any(String)
+      )
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: 'EDIT_HEARING_OUTCOME_STATE_ATTEMPT' },
+        { ...event, what: 'EDIT_HEARING_OUTCOME_STATE_SUCCESS' }
+      ])
+    })
+
+    it('audits a failed move and preserves the redirect', async () => {
+      const error = new Error('Update failed')
+      error.response = { status: 500 }
+      caseService.updateHearingOutcomeToResulted.mockRejectedValueOnce(error)
+
+      const response = await request(createAuditTestApp()).get(url)
+
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('/B14LO/outcomes/in-progress')
+      expect(mockLogAuditEvent.mock.calls.map(([audit]) => audit)).toEqual([
+        { ...event, what: 'EDIT_HEARING_OUTCOME_STATE_ATTEMPT' },
+        {
+          ...event,
+          what: 'EDIT_HEARING_OUTCOME_STATE_FAILURE',
+          details: { ...event.details, failureReason: 'Unable to complete operation' }
+        }
+      ])
+    })
+  })
+
+  it.each([
+    { previousCrn: 'D123456', expectedOldValue: 'D123456' },
+    { previousCrn: null, expectedOldValue: null }
+  ])('captures the previous CRN when linking', async ({ previousCrn, expectedOldValue }) => {
+    const session = {}
+    const render = function () { return this.status(200).send('rendered') }
+    const testApp = createAuditTestApp(render, session)
+    const baseUrl = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1'
+
+    caseResponse = { defendantName: 'Test Person', crn: previousCrn }
+    communityService.getDetails
+      .mockResolvedValueOnce({ otherIds: { crn: 'D541487' } })
+      .mockResolvedValueOnce({ otherIds: { crn: 'D541487' } })
+    communityService.getProbationStatusDetails
+      .mockResolvedValueOnce({ status: 'Current' })
+      .mockResolvedValueOnce({ status: 'Current' })
+    caseService.updateOffender.mockResolvedValueOnce({
+      status: 200,
+      data: { probationStatus: 'Current' }
+    })
+
+    const confirmation = await request(testApp).get(`${baseUrl}/confirm/D541487`)
+
+    expect(confirmation.statusCode).toBe(200)
+    expect(session.previousCrn).toEqual({ defendantId: 'defendant-1', crn: expectedOldValue })
+
+    const response = await request(testApp)
+      .post(`${baseUrl}/confirm`)
+      .type('form')
+      .send({ crn: 'D541487' })
+
+    expect(response.statusCode).toBe(302)
+    expect(mockLogAuditEvent.mock.calls[0][0].details).toEqual({
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      oldValue: expectedOldValue,
+      newValue: 'D541487',
+      linkAction: 'LINK'
+    })
+    expect(session.previousCrn).toBeUndefined()
+  })
+
+  it('captures the previous CRN when unlinking', async () => {
+    const session = {}
+    const render = function () { return this.status(200).send('rendered') }
+    const testApp = createAuditTestApp(render, session)
+    const baseUrl = '/B14LO/case/case-1/hearing/hearing-1/match/defendant/defendant-1'
+
+    caseResponse = { defendantName: 'Test Person', crn: 'D123456' }
+    communityService.getDetails.mockResolvedValueOnce({ otherIds: { crn: 'D123456' } })
+    caseService.deleteOffender.mockResolvedValueOnce({ status: 200 })
+
+    const confirmation = await request(testApp).get(`${baseUrl}/unlink/D123456`)
+
+    expect(confirmation.statusCode).toBe(200)
+    expect(session.unlinkCrn).toEqual({ defendantId: 'defendant-1', crn: 'D123456' })
+
+    const response = await request(testApp).get(`${baseUrl}/nomatch/unlink`)
+
+    expect(response.statusCode).toBe(302)
+    expect(mockLogAuditEvent.mock.calls[0][0].details).toEqual({
+      hearingId: 'hearing-1',
+      defendantId: 'defendant-1',
+      oldValue: 'D123456',
+      newValue: null,
+      linkAction: 'UNLINK'
+    })
+    expect(session.unlinkCrn).toBeUndefined()
   })
 })
